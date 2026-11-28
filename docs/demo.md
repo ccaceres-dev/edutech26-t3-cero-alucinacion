@@ -31,7 +31,6 @@
 | 4 | La tutora recibe la foto + **✅ Aprobar / ❌ Rechazar** → Aprobar | `tutor9a` | "La persona decide." |
 | 5 | **Moodle → Asistencia → Mateo: E (justificada)** | Presentador | "Nadie digitó nada." |
 | 6 | Panel secretaría: aprobada en N min · Panel DECE: "justificada: gripe" | Presentador | "Las mismas faltas, vistas desde los dos lados." |
-| 7 | *(valor agregado)* Sofía manda una nota de voz en inglés → consejo | `est01` | "Y de paso, speaking en inglés todos los días." |
 
 ## Plan B (si algo falla en vivo)
 

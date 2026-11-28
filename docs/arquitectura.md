@@ -74,7 +74,7 @@ sequenceDiagram
 | Orquestación | n8n self-hosted | `pulse-n8n` · http://localhost:5679 | 8 flujos, paneles HTML, webhooks |
 | Base de datos | PostgreSQL 17 | `pulse-db` | Base `moodle` (de Moodle) y base `pulse` (nuestra) |
 | Canal | Telegram Bot API | — | Un solo bot para los 4 roles, por *polling* (`getUpdates`) |
-| IA | OpenAI `gpt-4o-mini` (respaldo `gpt-4o`) + `gpt-4o-mini-transcribe` | — | Extracción de solicitudes (texto + imagen/PDF), transcripción y análisis de voz |
+| IA | OpenAI `gpt-4o-mini` (respaldo `gpt-4o`) | — | Extracción de solicitudes (texto + imagen/PDF), transcripción y análisis de voz |
 | Alerta opcional | Evolution API (WhatsApp) | externo | Copia de la alerta al teléfono del DECE |
 
 Todo se levanta con `docker-compose.yml` y `setup.sh`.
@@ -128,7 +128,6 @@ por otro sistema académico es cambiar solo ese flujo.
 |---|---|---|
 | `representantes` | Quién representa a qué alumno (una fila por hijo) | `usuario` (rep07), `nombre`, `telefono`, `moodle_userid` |
 | `solicitudes` | Ventanilla Única | `id` (→ `SOL-0001`), `rep_chat_id`, `moodle_userid`, `fecha_inicio`, `fecha_fin`, `motivo`, `tiene_certificado`, `certificado_file_id`, `sesiones` (JSONB), `estado`, `decidido_por`, `fecha_decision`, `moodle_ok` |
-| `checkins` | Nota de voz diaria del alumno | `moodle_userid`, `fecha`, `transcripcion`, `nivel_cefr`, `consejo`, `animo`, `energia`, `riesgo` |
 | `alertas` | Alertas al DECE | `moodle_userid`, `nivel` (rojo/naranja/amarillo), `motivo`, `pregunta`, `estado` |
 | `telegram_vinculos` | Chat de Telegram ↔ persona y rol | `chat_id`, `rol` (alumno/representante/tutor), `usuario`, `moodle_userid` |
 | `telegram_dece` | Chats que reciben las alertas | `chat_id`, `nombre` |
@@ -144,9 +143,6 @@ Esquema completo en [`db/init/`](../db/init). Datos sintéticos: [`data/README.m
 - **Un solo bot para todos los roles:** el rol se detecta al vincularse (tabla
   `representantes` o rol en Moodle).
 - **OpenAI con esquema JSON estricto y modelo de respaldo:** salida predecible y tolerante a fallos.
-- **Voz en dos pasos (transcripción → análisis):** `gpt-4o-mini` no recibe audio, y las notas de
-  voz de Telegram (ogg/opus) sí las acepta el servicio de transcripción. El análisis de inglés se
-  hace sobre el texto, así que no evalúa la pronunciación.
 - **Flujos generados por código** (`src/build-workflows.js`): los JSON se regeneran
   igual siempre. Se editan en el generador, no a mano en n8n.
 

@@ -24,7 +24,7 @@ el bot debe estar seguro de quién pregunta y de que solo ve a sus propios repre
 | Asistencia de la semana | Día por día: presente, falta, atraso, justificada | Moodle (conector 01) |
 | Porcentaje de asistencia | % de la semana y del periodo; faltas sin justificar | Moodle (conector 01) |
 | Justificaciones | Estado de las solicitudes de la Ventanilla (pendiente, aprobada, rechazada) | Base `pulse` · `solicitudes` |
-| Bienestar y DECE | Ánimo promedio y alerta 🟡 por faltas (ver la regla de protección) | Base `pulse` · `checkins`, `alertas` |
+| Bienestar y DECE | Si el DECE tiene una alerta por faltas (sin detalle) | Base `pulse` · `checkins`, `alertas` |
 
 ## Actores
 
