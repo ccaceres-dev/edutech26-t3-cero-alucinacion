@@ -74,8 +74,7 @@ sequenceDiagram
 | Orquestación | n8n self-hosted | `pulse-n8n` · http://localhost:5679 | 8 flujos, paneles HTML, webhooks |
 | Base de datos | PostgreSQL 17 | `pulse-db` | Base `moodle` (de Moodle) y base `pulse` (nuestra) |
 | Canal | Telegram Bot API | — | Un solo bot para los 4 roles, por *polling* (`getUpdates`) |
-| IA | OpenAI `gpt-4o-mini` (respaldo `gpt-4o`) | — | Extracción de solicitudes (texto + imagen/PDF), transcripción y análisis de voz |
-| Alerta opcional | Evolution API (WhatsApp) | externo | Copia de la alerta al teléfono del DECE |
+| IA | OpenAI `gpt-4o-mini` (respaldo `gpt-4o`) | — | Extracción de solicitudes (texto + imagen/PDF) y clasificación de consultas |
 
 Todo se levanta con `docker-compose.yml` y `setup.sh`.
 
@@ -128,7 +127,7 @@ por otro sistema académico es cambiar solo ese flujo.
 |---|---|---|
 | `representantes` | Quién representa a qué alumno (una fila por hijo) | `usuario` (rep07), `nombre`, `telefono`, `moodle_userid` |
 | `solicitudes` | Ventanilla Única | `id` (→ `SOL-0001`), `rep_chat_id`, `moodle_userid`, `fecha_inicio`, `fecha_fin`, `motivo`, `tiene_certificado`, `certificado_file_id`, `sesiones` (JSONB), `estado`, `decidido_por`, `fecha_decision`, `moodle_ok` |
-| `alertas` | Alertas al DECE | `moodle_userid`, `nivel` (rojo/naranja/amarillo), `motivo`, `pregunta`, `estado` |
+| `alertas` | Alertas al DECE | `moodle_userid`, `nivel` (rojo: límite de faltas / naranja: faltas reiteradas), `motivo`, `pregunta`, `estado` |
 | `telegram_vinculos` | Chat de Telegram ↔ persona y rol | `chat_id`, `rol` (alumno/representante/tutor), `usuario`, `moodle_userid` |
 | `telegram_dece` | Chats que reciben las alertas | `chat_id`, `nombre` |
 
@@ -151,7 +150,6 @@ Esquema completo en [`db/init/`](../db/init). Datos sintéticos: [`data/README.m
 - Token de Moodle con **mínimo privilegio** (solo las funciones de la tabla de arriba).
 - Solo la **tutora registrada** puede decidir, y una solicitud **no se decide dos veces**.
 - Fotos y audios **no se guardan**: se procesan y se descartan (queda el `file_id` de Telegram).
-- El panel docente muestra **solo agregados**; el detalle de bienestar lo ve el DECE.
 - Secretos en `.env` (excluido por `.gitignore`). Las contraseñas de `docker-compose.yml`,
   `db/credenciales-n8n.json` y los usuarios de Moodle son **solo para la demo local**.
 - **Solo datos sintéticos.**

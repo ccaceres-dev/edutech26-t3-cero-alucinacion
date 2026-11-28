@@ -25,7 +25,7 @@
 
 | # | Qué se ve | Quién | Mensaje |
 |---|---|---|---|
-| 1 | Panel DECE: **Mateo 🟡**, 3 faltas sin justificar + ánimo bajando | Presentador | "Hoy una falta es un papel que alguien transcribe… y una señal que nadie mira." |
+| 1 | La tutora marca a **Mateo Ausente** en Moodle; en menos de 1 min la mamá recibe el aviso | Presentador | "El colegio trabaja como siempre; el sistema avisa solo." |
 | 2 | Lucía escribe *"Mateo faltó miércoles, jueves y viernes por gripe"* + foto | `rep07` | "Un minuto, desde el celular." |
 | 3 | El bot responde **SOL-0001** con estudiante, fechas y motivo | `rep07` | "La IA prepara; si falta algo, pregunta." |
 | 4 | La tutora recibe la foto + **✅ Aprobar / ❌ Rechazar** → Aprobar | `tutor9a` | "La persona decide." |

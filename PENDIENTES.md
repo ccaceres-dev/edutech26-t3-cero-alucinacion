@@ -21,5 +21,4 @@
 ## Pendiente (después de la hackathon)
 
 - Notificación a secretaría por Telegram al aprobar.
-- WhatsApp por número de teléfono (Evolution API) como alternativa a Telegram.
 - Más de un curso y tutores por curso.

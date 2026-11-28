@@ -24,7 +24,7 @@ el bot debe estar seguro de quién pregunta y de que solo ve a sus propios repre
 | Asistencia de la semana | Día por día: presente, falta, atraso, justificada | Moodle (conector 01) |
 | Porcentaje de asistencia | % de la semana y del periodo; faltas sin justificar | Moodle (conector 01) |
 | Justificaciones | Estado de las solicitudes de la Ventanilla (pendiente, aprobada, rechazada) | Base `pulse` · `solicitudes` |
-| Bienestar y DECE | Si el DECE tiene una alerta por faltas (sin detalle) | Base `pulse` · `checkins`, `alertas` |
+| Bienestar y DECE | Si el DECE tiene una alerta por faltas (sin detalle) | Base `pulse` · `alertas` |
 
 ## Actores
 
@@ -77,7 +77,7 @@ Hoy cualquiera puede escribir `rep07` y quedar como representante de Mateo. Eso 
 4. **La IA clasifica** (JSON con esquema): `tipo` (semana / porcentaje / justificaciones / bienestar / general),
    `periodo` (esta semana / semana pasada / todo el periodo) y qué hijo menciona (solo de su lista).
 5. n8n valida el hijo contra sus representados. Si tiene varios y no dice cuál, pregunta.
-6. Trae los datos solo de ese alumno: conector 01 (Moodle), `solicitudes` y, según la regla, `checkins` y `alertas`.
+6. Trae los datos solo de ese alumno: conector 01 (Moodle), `solicitudes` y, según la regla, `alertas`.
 7. Arma la respuesta con plantilla y la registra en `consultas_log`.
 
 Ejemplo de respuesta:
@@ -116,12 +116,12 @@ Asistencia de la semana: 40 % · del periodo: 70 %
 
 ## Regla de protección para bienestar y DECE (aprobada)
 
-Se muestra ánimo y la alerta por faltas a la familia, sin poner en riesgo al estudiante:
+Se informa a la familia si hay una alerta del DECE por faltas, sin detalle:
 
 - **Nunca** se muestra lo que el alumno dijo (transcripciones) ni el motivo de una alerta 🔴
   (autolesión, acoso, **violencia o maltrato en casa**): si el riesgo viene del hogar, avisar
   automáticamente a la familia puede empeorarlo. Esas alertas las maneja solo el DECE.
-- Sí se muestra: ánimo promedio de la semana (😊 / 😐 / 😟) y si hay una alerta 🟡 por **faltas**
+- Sí se muestra: si el DECE tiene una alerta por **faltas** (límite o faltas reiteradas), sin detalle.
   (que la familia ya conoce), con *"El DECE se comunicará contigo"*.
 
 ## Criterios de aceptación
@@ -136,7 +136,7 @@ Todos probados el 28/11 (simulado y con OpenAI real), salvo los marcados:
 - [x] *"¿Cómo le fue a Mateo esta semana?"* → días, 40 % de la semana, 3 faltas sin justificar (coincide con Moodle).
 - [x] *"¿Qué porcentaje tiene en total?"* → 70 % (7 de 10 días).
 - [x] `rep01` (dos hijos) sin decir cuál → *"¿De quién quieres saber: Sofía o Lucas?"*
-- [x] Alerta 🔴 de Mateo → **no** aparece; solo ánimo promedio y la alerta 🟡 por faltas.
+- [x] La familia solo ve que existe una alerta por faltas, nunca el detalle interno del DECE.
 - [x] 20 consultas en una hora → *"Hiciste muchas consultas…"*
 - [x] *"Mateo faltó el miércoles por gripe"* → se deriva a la Ventanilla (08) y crea la solicitud.
 - [x] `/soy tutor9a` y luego `/soy rep07` en el mismo chat → no repite la verificación; otro chat sí la exige.

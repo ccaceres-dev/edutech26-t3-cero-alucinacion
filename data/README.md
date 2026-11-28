@@ -26,7 +26,7 @@ Para dejar todo en su estado inicial: `bash src/reset-demo.sh`.
 
 ## Qué se guarda y qué no
 
-- Fotos de certificados y notas de voz **no se guardan**: se procesan y se descartan. Solo
+- Fotos y PDF de certificados **no se guardan**: se procesan y se descartan. Solo
   queda el `file_id` de Telegram.
 
 ## Archivos de esta carpeta
