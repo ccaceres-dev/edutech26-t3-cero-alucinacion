@@ -11,18 +11,16 @@ flowchart LR
     TG <-->|getUpdates cada 3 s, sin túnel| N07[07 Bot Telegram]
     M[(Moodle 5.3 + Attendance)] -->|cada minuto| N05[05 Detector de faltas]
     N05 -->|aviso a la familia| TG
-    N05 --> N03[03 Motor de riesgo: límite / faltas reiteradas]
-    N03 -->|alerta| D
+    N05 -->|motor de riesgo: límite / faltas reiteradas| D
     N07 -->|foto o PDF| N08[08 Ventanilla Única]
     N07 -->|texto| N10[10 Consultas de la familia]
     N10 -->|si es justificación| N08
-    N10 --> N12[12 Notas y tareas] & N11[11 Asistencia por día]
-    N08 <-->|texto + foto/PDF → JSON| G[OpenAI gpt-4o-mini]
+        N08 <-->|texto + foto/PDF → JSON| G[OpenAI gpt-4o-mini]
     N10 <-->|clasificar pregunta| G
     N08 --> N01[01 Conector Moodle]
-    N01 & N11 & N12 <-->|API REST, servicio eight_pulse| M
+    N01 & N10 <-->|API REST, servicio eight_pulse| M
     N08 -->|falta A → E| M
-    N08 & N03 & N05 --> PG[(PostgreSQL 17, base pulse)]
+    N08 & N05 & N10 --> PG[(PostgreSQL 17, base pulse)]
     PG --> N04[04 Paneles: secretaría · DECE]
 ```
 

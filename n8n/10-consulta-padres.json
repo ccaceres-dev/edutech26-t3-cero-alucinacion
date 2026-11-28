@@ -1,5 +1,5 @@
 {
-  "name": "10 · Consultas de la familia: notas, tareas, asistencia y justificaciones",
+  "name": "10 · Consultas de la familia (notas, tareas, asistencia, justificaciones)",
   "nodes": [
     {
       "id": "n104",
@@ -455,6 +455,171 @@
         4560,
         0
       ]
+    },
+    {
+      "id": "n126-12",
+      "name": "GET /webhook/consulta/academico",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "consulta/academico",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "position": [
+        0,
+        500
+      ],
+      "webhookId": "eight-pulse-consulta-academico"
+    },
+    {
+      "id": "n127-12",
+      "name": "Moodle: curso",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "={{ $env.MOODLE_URL + '/webservice/rest/server.php' }}",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "wstoken",
+              "value": "={{ $env.MOODLE_TOKEN }}"
+            },
+            {
+              "name": "wsfunction",
+              "value": "core_course_get_courses_by_field"
+            },
+            {
+              "name": "moodlewsrestformat",
+              "value": "json"
+            },
+            {
+              "name": "field",
+              "value": "shortname"
+            },
+            {
+              "name": "value",
+              "value": "9A-2026"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "position": [
+        240,
+        500
+      ]
+    },
+    {
+      "id": "n128-12",
+      "name": "Moodle: tareas del curso",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "={{ $env.MOODLE_URL + '/webservice/rest/server.php' }}",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "wstoken",
+              "value": "={{ $env.MOODLE_TOKEN }}"
+            },
+            {
+              "name": "wsfunction",
+              "value": "mod_assign_get_assignments"
+            },
+            {
+              "name": "moodlewsrestformat",
+              "value": "json"
+            },
+            {
+              "name": "courseids[0]",
+              "value": "={{ $json.courses[0].id }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "position": [
+        480,
+        500
+      ]
+    },
+    {
+      "id": "n129-12",
+      "name": "Moodle: notas del alumno",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "={{ $env.MOODLE_URL + '/webservice/rest/server.php' }}",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "wstoken",
+              "value": "={{ $env.MOODLE_TOKEN }}"
+            },
+            {
+              "name": "wsfunction",
+              "value": "gradereport_user_get_grade_items"
+            },
+            {
+              "name": "moodlewsrestformat",
+              "value": "json"
+            },
+            {
+              "name": "courseid",
+              "value": "={{ $('Moodle: curso').first().json.courses[0].id }}"
+            },
+            {
+              "name": "userid",
+              "value": "={{ $('GET /webhook/consulta/academico').first().json.query.alumno }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "position": [
+        720,
+        500
+      ]
+    },
+    {
+      "id": "n130-12",
+      "name": "Moodle: entregas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "={{ $env.MOODLE_URL + '/webservice/rest/server.php?wstoken=' + $env.MOODLE_TOKEN + '&wsfunction=mod_assign_get_submissions&moodlewsrestformat=json&' + ($('Moodle: tareas del curso').first().json.courses[0].assignments || []).map((x, i) => 'assignmentids[' + i + ']=' + x.id).join('&') }}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "position": [
+        960,
+        500
+      ]
+    },
+    {
+      "id": "n131-12",
+      "name": "Notas y tareas (formato común)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const alumno = Number($('GET /webhook/consulta/academico').first().json.query.alumno);\nconst asigs = $('Moodle: tareas del curso').first().json.courses?.[0]?.assignments || [];\nconst items = $('Moodle: notas del alumno').first().json.usergrades?.[0]?.gradeitems || [];\nconst subs = $json.assignments || [];\nconst DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];\nconst quito = t => new Date((t - 5 * 3600) * 1000);\nconst fmt = t => { const d = quito(t); return DIAS[d.getUTCDay()] + ' ' + d.getUTCDate() + '/' + (d.getUTCMonth() + 1); };\nconst ahora = Date.now() / 1000;\nconst r1 = x => Math.round(x * 10) / 10;\nconst notaDe = id => { const it = items.find(i => i.itemmodule === 'assign' && Number(i.iteminstance) === Number(id));\n  return it && it.graderaw !== null ? r1(10 * it.graderaw / (it.grademax || 10)) : null; };\nconst tareas = asigs.map(a => {\n  const sub = (subs.find(x => Number(x.assignmentid) === Number(a.id))?.submissions || []).find(x => Number(x.userid) === alumno);\n  const entregada = sub?.status === 'submitted';\n  const estado = entregada ? 'entregada' : (a.duedate && a.duedate < ahora ? 'vencida' : 'pendiente');\n  return { nombre: a.name, vence: a.duedate, vence_txt: a.duedate ? fmt(a.duedate) : 'sin fecha', estado, nota: notaDe(a.id) };\n}).sort((x, y) => x.vence - y.vence);\nconst notas = items.filter(i => i.itemmodule === 'assign').map(i => ({ nombre: i.itemname, nota: i.graderaw !== null ? r1(10 * i.graderaw / (i.grademax || 10)) : null }));\nconst conNota = notas.filter(n => n.nota !== null);\nconst promedio = conNota.length ? r1(conNota.reduce((t, n) => t + n.nota, 0) / conNota.length) : null;\nreturn [{ json: { alumno, notas, promedio, tareas } }];"
+      },
+      "position": [
+        1200,
+        500
+      ]
     }
   ],
   "connections": {
@@ -701,6 +866,61 @@
         [
           {
             "node": "Resultado de la consulta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GET /webhook/consulta/academico": {
+      "main": [
+        [
+          {
+            "node": "Moodle: curso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Moodle: curso": {
+      "main": [
+        [
+          {
+            "node": "Moodle: tareas del curso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Moodle: tareas del curso": {
+      "main": [
+        [
+          {
+            "node": "Moodle: notas del alumno",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Moodle: notas del alumno": {
+      "main": [
+        [
+          {
+            "node": "Moodle: entregas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Moodle: entregas": {
+      "main": [
+        [
+          {
+            "node": "Notas y tareas (formato común)",
             "type": "main",
             "index": 0
           }

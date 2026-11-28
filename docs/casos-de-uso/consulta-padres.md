@@ -1,7 +1,7 @@
 # Caso de uso: la familia consulta sobre su hijo/a
 
 > Diseño original de Carlos (consulta de padres, flujo 10), integrado en el **mismo bot de avisos**
-> (@attendance_eight_academy_bot). Flujos: **07** (bot) → **10** (consultas) → **11** (asistencia por día) y **12** (notas y tareas).
+> (@attendance_eight_academy_bot). Flujos: **07** (bot) → **10** (consultas, con notas y tareas) y **01** (asistencia por día).
 
 ## Quién y para qué
 

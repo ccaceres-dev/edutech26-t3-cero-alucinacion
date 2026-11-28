@@ -2,7 +2,7 @@
 // Uso: node src/build-workflows.js
 // Los JSON se generan desde aquí: no editarlos a mano.
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, unlinkSync } from 'node:fs';
 
 const PG = { postgres: { id: 'pulsePostgres01', name: 'Pulse Postgres' } };
 const SELF = 'http://localhost:5678/webhook'; // n8n llamándose a sí mismo dentro del contenedor
@@ -1097,6 +1097,9 @@ return [{ json: {
 // ─────────────────────────────────────────────────────────────────────────────
 {
   const w = JSON.parse(readFileSync(new URL('../workflows/01-conector-moodle-asistencia.json', import.meta.url), 'utf8'));
+  // El 01 ya trae unida esta copia (sufijo " · detalle"): se parte solo del conector original
+  w.nodes = w.nodes.filter(n => !n.name.endsWith(' · detalle'));
+  for (const k of Object.keys(w.connections)) if (k.endsWith(' · detalle')) delete w.connections[k];
   delete w.id; delete w.versionId; delete w.meta; delete w.active; delete w.pinData;
   w.name = '11 · Conector Moodle con detalle por día (consultas)';
   const wh = w.nodes.find(n => n.type === 'n8n-nodes-base.webhook');
@@ -1455,4 +1458,33 @@ return [{ json: { alumno, notas, promedio, tareas } }];
   save('12-notas-tareas.json', workflow('12 · Notas y tareas desde Moodle (bot de consultas)',
     [wh, curso, tareas, notas, entregas, armar],
     [[wh, curso], [curso, tareas], [tareas, notas], [notas, entregas], [entregas, armar]]));
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// AGRUPAR EN 6 FLUJOS (misma lógica, menos piezas):
+//   01 absorbe 11 (asistencia por día) · 05 absorbe 03 (motor de riesgo) · 10 absorbe 12 (notas y tareas)
+//   Cada parte conserva sus nodos y su webhook; solo viven en el mismo workflow.
+// ═════════════════════════════════════════════════════════════════════════════
+{
+  const ruta = f => new URL(`../workflows/${f}`, import.meta.url);
+  const leer = f => JSON.parse(readFileSync(ruta(f), 'utf8'));
+  const juntar = (baseFile, extraFile, nombre, sufijo = '') => {
+    const a = leer(baseFile), b = leer(extraFile);
+    const ren = n => n + sufijo;
+    if (sufijo) {   // idempotente: el 01 no se regenera, así que se quita lo que se había unido antes
+      a.nodes = a.nodes.filter(n => !n.name.endsWith(sufijo));
+      for (const k of Object.keys(a.connections)) if (k.endsWith(sufijo)) delete a.connections[k];
+    }
+    const dy = Math.max(...a.nodes.map(n => n.position[1])) + 320;
+    for (const n of b.nodes) a.nodes.push({ ...n, id: n.id + '-' + extraFile.slice(0, 2), name: ren(n.name), position: [n.position[0], n.position[1] + dy] });
+    for (const [from, c] of Object.entries(b.connections))
+      a.connections[ren(from)] = { main: c.main.map(o => o.map(x => ({ ...x, node: ren(x.node) }))) };
+    a.name = nombre;
+    writeFileSync(ruta(baseFile), JSON.stringify(a, null, 2) + '\n');
+    unlinkSync(ruta(extraFile));
+    console.log('⧉', baseFile, '+', extraFile);
+  };
+  juntar('05-detector-faltas.json', '03-motor-riesgo.json', '05 · Detector de faltas → aviso a la familia + alertas al DECE');
+  juntar('10-consulta-padres.json', '12-notas-tareas.json', '10 · Consultas de la familia (notas, tareas, asistencia, justificaciones)');
+  juntar('01-conector-moodle-asistencia.json', '11-conector-consultas.json', '01 · Conector Moodle (asistencia y detalle por día)', ' · detalle');
 }

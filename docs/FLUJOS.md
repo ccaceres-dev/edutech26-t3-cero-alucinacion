@@ -27,19 +27,16 @@
 
 **La IA propone, la persona decide:** la tutora aprueba cada justificación; el DECE decide qué hacer con cada alerta.
 
-## Los flujos
+## Los 6 flujos
 
 | Flujo | Qué hace |
 |---|---|
-| **01 · Conector Moodle** | Lee la asistencia del curso (`mod_attendance_get_sessions`) y la entrega en un formato común: faltas, justificadas, faltas seguidas y el detalle de cada falta. Es el único que conoce Moodle: cambiar de sistema = cambiar este flujo. |
-| **03 · Motor de riesgo (faltas)** | 🔴 **límite de faltas** del periodo (`LIMITE_FALTAS`, 5 por defecto) · 🟠 **3 o más faltas seguidas sin justificar**. Dice si la familia ya fue avisada y si respondió. No repite la misma alerta el mismo día. |
+| **01 · Conector Moodle** | Lee la asistencia del curso (`mod_attendance_get_sessions`) y la entrega en un formato común: faltas, justificadas, faltas seguidas y el detalle de cada falta. Es el único que conoce Moodle: cambiar de sistema = cambiar este flujo. Incluye también el **detalle día por día** y el porcentaje, para las consultas. |
 | **04 · Paneles** | **Secretaría:** solicitudes, tiempo de aprobación, faltas avisadas y **fichas de familias** (agregar representante, elegir sus hijos de la lista de Moodle, enlace personal). **DECE:** alertas con contexto y justificaciones de la familia. |
-| **05 · Detector de faltas** | Cada minuto revisa Moodle: cada falta nueva se **avisa una sola vez** a la familia y se evalúa el riesgo (03). |
+| **05 · Detector de faltas + alertas al DECE** | Cada minuto revisa Moodle: cada falta nueva se **avisa una sola vez** a la familia. Incluye el **motor de riesgo**: 🔴 llegó al **límite de faltas** (`LIMITE_FALTAS`, 5 por defecto) · 🟠 **3 o más faltas seguidas sin justificar**; dice si la familia fue avisada y si respondió, y no repite la alerta el mismo día. |
 | **07 · Bot de Telegram** | Un solo bot. La familia se registra con su **enlace personal secreto**; la tutora con `tutor9a`; el DECE con `/dece`. Foto o PDF → 08; texto → 10; botón de la tutora → 08. Cada mensaje se procesa una sola vez. |
 | **08 · Ventanilla Única** | La IA (OpenAI) extrae alumno, fechas y motivo del texto y del certificado (foto o PDF). Valida contra Moodle: ¿es su hijo? ¿hay faltas esos días? Si falta algo, **pregunta**. Crea la solicitud, la tutora aprueba o rechaza, y al aprobar marca la falta como **E** en Moodle (`mod_attendance_update_user_status`). |
-| **10 · Consultas de la familia** | La IA **solo clasifica** la pregunta (notas, tareas, asistencia, %, justificaciones, bienestar o justificación). Las respuestas son plantillas con datos reales. Solo sobre sus hijos; por materia ("notas en lenguaje"); tareas atrasadas o pendientes; memoria corta para "¿por qué?". |
-| **11 · Asistencia por día** | Copia del conector 01 con el detalle día por día y el porcentaje (para las consultas). |
-| **12 · Notas y tareas** | Notas por tarea (sobre 10), promedio y tareas con fecha de entrega y estado (entregada, pendiente, vencida). |
+| **10 · Consultas de la familia** | La IA **solo clasifica** la pregunta (notas, tareas, asistencia, %, justificaciones, bienestar o justificación). Las respuestas son plantillas con datos reales. Solo sobre sus hijos; por materia ("notas en lenguaje"); tareas atrasadas o pendientes; memoria corta para "¿por qué?". Incluye la lectura de **notas y tareas** desde Moodle (nota por tarea, promedio, fecha y estado de cada tarea). |
 
 ## Datos (todos sintéticos)
 

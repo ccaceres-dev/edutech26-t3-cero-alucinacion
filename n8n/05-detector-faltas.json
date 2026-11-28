@@ -1,5 +1,5 @@
 {
-  "name": "05 · Detector de faltas → aviso a la familia + DECE",
+  "name": "05 · Detector de faltas → aviso a la familia + alertas al DECE",
   "nodes": [
     {
       "id": "n92",
@@ -212,6 +212,246 @@
         960,
         180
       ]
+    },
+    {
+      "id": "n1-03",
+      "name": "POST /webhook/riesgo",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "riesgo",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "position": [
+        0,
+        500
+      ],
+      "webhookId": "eight-pulse-riesgo"
+    },
+    {
+      "id": "n2-03",
+      "name": "Contexto del alumno",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n  COALESCE((SELECT json_agg(DISTINCT nivel) FROM alertas\n      WHERE moodle_userid = $1 AND creado::date = CURRENT_DATE), '[]'::json) AS alertas_hoy,\n  (SELECT to_char(max(enviado) AT TIME ZONE 'America/Guayaquil', 'DD/MM HH24:MI') FROM avisos WHERE moodle_userid = $1) AS avisado,\n  (SELECT estado FROM solicitudes WHERE moodle_userid = $1 ORDER BY creado DESC LIMIT 1) AS ultima_solicitud",
+        "options": {
+          "queryReplacement": "={{ [Number($json.body.moodle_userid)] }}"
+        }
+      },
+      "position": [
+        240,
+        500
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      }
+    },
+    {
+      "id": "n3-03",
+      "name": "Moodle: asistencia (conector)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "={{ 'http://localhost:5678/webhook/asistencia?curso=' + encodeURIComponent($('POST /webhook/riesgo').first().json.body.curso || '9A-2026') }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "position": [
+        480,
+        500
+      ],
+      "continueOnFail": true
+    },
+    {
+      "id": "n4-03",
+      "name": "Reglas de riesgo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const body = $('POST /webhook/riesgo').first().json.body;\nconst id = Number(body.moodle_userid);\nconst c = $('Contexto del alumno').first().json;\nconst alertasHoy = c.alertas_hoy || [];\nconst asis = ($json.alumnos || []).find(a => Number(a.alumno) === id) || null;\nconst nombre = body.nombre || asis?.nombre || ('Alumno ' + id);\n\nconst LIMITE = Number($env.LIMITE_FALTAS || 5);\nconst sinJust = asis?.faltas || 0, just = asis?.justificadas || 0, total = sinJust + just;\nconst seguidas = asis?.faltasSeguidas || 0;\nconst dm = f => f.slice(8, 10) + '/' + f.slice(5, 7);\nconst familia = c.avisado\n  ? 'Familia notificada por Telegram (' + c.avisado + ')' + (c.ultima_solicitud ? '; justificación ' + c.ultima_solicitud + '.' : '; aún sin respuesta.')\n  : 'La familia aún no tiene Telegram vinculado: no se la pudo notificar.';\n\nconst alertas = [];\nconst add = (nivel, motivo, pregunta) => { if (!alertasHoy.includes(nivel)) alertas.push({ nivel, motivo, pregunta }); };\n\nif (asis && total >= LIMITE) {\n  add('rojo', 'Llegó al límite de faltas: ' + total + ' de ' + LIMITE + ' permitidas (' + sinJust + ' sin justificar, ' + just + ' justificadas). ' + familia,\n    'Citar a la familia y a la tutora para revisar la situación antes de que afecte el año lectivo.');\n}\nif (asis && seguidas >= 3) {\n  const fechas = (asis.faltasDetalle || []).slice(-seguidas).map(x => dm(x.fecha)).join(', ');\n  add('naranja', 'Faltas reiteradas sin justificar: ' + seguidas + ' seguidas (' + fechas + '). ' + familia,\n    'Llamar a la familia para conocer el motivo de las ausencias y ofrecer apoyo.');\n}\n\nreturn [{ json: { moodle_userid: id, nombre, alertas,\n  contexto: { sin_justificar: sinJust, justificadas: just, total, limite: LIMITE, seguidas } } }];"
+      },
+      "position": [
+        720,
+        500
+      ]
+    },
+    {
+      "id": "n5-03",
+      "name": "¿Hay alertas nuevas?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.alertas.length > 0 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        960,
+        500
+      ]
+    },
+    {
+      "id": "n6-03",
+      "name": "Guardar alertas",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO alertas (moodle_userid, nombre, nivel, motivo, pregunta)\nSELECT $1, $2, a.nivel, a.motivo, a.pregunta\nFROM json_to_recordset($3::json) AS a(nivel text, motivo text, pregunta text)\nRETURNING id, nivel",
+        "options": {
+          "queryReplacement": "={{ [$json.moodle_userid, $json.nombre, JSON.stringify($json.alertas)] }}"
+        }
+      },
+      "position": [
+        1200,
+        500
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      }
+    },
+    {
+      "id": "n7-03",
+      "name": "Armar mensaje al DECE",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const r = $('Reglas de riesgo').first().json;\nconst icono = { rojo: '🔴', naranja: '🟠', amarillo: '🟡' };\nconst lineas = r.alertas.map(a => icono[a.nivel] + ' ' + a.motivo + '\\n💬 Sugerencia: ' + a.pregunta);\nconst texto = '*Ventanilla Única · Alerta para el DECE*\\n' + r.nombre + '\\n\\n' + lineas.join('\\n\\n') +\n  '\\n\\nPanel: http://localhost:5679/webhook/panel/dece';\nreturn [{ json: { texto, enviar: Boolean($env.EVOLUTION_URL && $env.DECE_PHONE) } }];"
+      },
+      "position": [
+        1440,
+        500
+      ]
+    },
+    {
+      "id": "n10-03",
+      "name": "Telegram al DECE (flujo 07)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/telegram/dece",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ texto: $json.texto }) }}",
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "position": [
+        1680,
+        500
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n8-03",
+      "name": "¿WhatsApp configurado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $('Armar mensaje al DECE').first().json.enviar }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        1920,
+        500
+      ]
+    },
+    {
+      "id": "n9-03",
+      "name": "WhatsApp al DECE (Evolution)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.EVOLUTION_URL + '/message/sendText/' + ($env.EVOLUTION_INSTANCE || 'recorrido') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.EVOLUTION_APIKEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ number: $env.DECE_PHONE, text: $('Armar mensaje al DECE').first().json.texto }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "position": [
+        2160,
+        500
+      ],
+      "continueOnFail": true
+    },
+    {
+      "id": "n11-03",
+      "name": "Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Reglas de riesgo').first().json) }}",
+        "options": {}
+      },
+      "position": [
+        2400,
+        500
+      ]
     }
   ],
   "connections": {
@@ -324,6 +564,130 @@
         [
           {
             "node": "Resumen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST /webhook/riesgo": {
+      "main": [
+        [
+          {
+            "node": "Contexto del alumno",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Contexto del alumno": {
+      "main": [
+        [
+          {
+            "node": "Moodle: asistencia (conector)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Moodle: asistencia (conector)": {
+      "main": [
+        [
+          {
+            "node": "Reglas de riesgo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reglas de riesgo": {
+      "main": [
+        [
+          {
+            "node": "¿Hay alertas nuevas?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Hay alertas nuevas?": {
+      "main": [
+        [
+          {
+            "node": "Guardar alertas",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar alertas": {
+      "main": [
+        [
+          {
+            "node": "Armar mensaje al DECE",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar mensaje al DECE": {
+      "main": [
+        [
+          {
+            "node": "Telegram al DECE (flujo 07)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram al DECE (flujo 07)": {
+      "main": [
+        [
+          {
+            "node": "¿WhatsApp configurado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿WhatsApp configurado?": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp al DECE (Evolution)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WhatsApp al DECE (Evolution)": {
+      "main": [
+        [
+          {
+            "node": "Responder",
             "type": "main",
             "index": 0
           }

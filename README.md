@@ -163,9 +163,8 @@ Agregar a `.env` `OPENAI_API_KEY=...`, `TELEGRAM_BOT_TOKEN=...` y `TELEGRAM_BOT_
 | Flujo de n8n | Disparador / URL |
 |---|---|
 | 01 Conector Moodle | `GET /webhook/asistencia?curso=9A-2026` |
-| 03 Motor de riesgo | `POST /webhook/riesgo` |
 | 04 Paneles | `GET /webhook/panel/secretaria` · `/panel/dece` · `POST /panel/secretaria/familia` |
-| 05 Detector de faltas | cada minuto · a mano: `POST /webhook/barrido` |
+| 05 Detector de faltas + alertas al DECE | cada minuto · a mano: `POST /webhook/barrido` · motor de riesgo: `POST /webhook/riesgo` |
 | 07 Bot de Telegram (representante, tutora, DECE) | `TELEGRAM_BOT_TOKEN` en `.env` (consulta cada 3 s) |
 | 08 Ventanilla Única (justificación → Moodle) | `POST /webhook/ventanilla` · `/ventanilla/decision` |
 
@@ -189,7 +188,7 @@ En Git Bash (Windows) exporta antes `MSYS_NO_PATHCONV=1` para los comandos `dock
 | **08 Ventanilla:** solicitud (texto + foto o PDF) → validación contra Moodle → tutora aprueba → falta **A → E** en Moodle | ✅ |
 | Si falta un dato, el bot pregunta y muestra las faltas reales | ✅ |
 | Doble clic o alguien que no es tutor intenta aprobar → se rechaza · Rechazo → Moodle no cambia | ✅ |
-| **03 Motor de riesgo:** 🔴 límite de faltas · 🟠 3 seguidas sin justificar → alerta al DECE | ✅ |
+| **05 · Alertas al DECE:** 🔴 límite de faltas · 🟠 3 seguidas sin justificar → alerta al DECE | ✅ |
 | **04 Paneles:** secretaría (fichas de familias, enlaces personales, solicitudes) · DECE (alertas) | ✅ |
 | Aviso a secretaría por Telegram al aprobar | ⏳ pendiente (hoy queda en el panel) |
 | Certificado de matrícula | ⏳ fuera del MVP |
