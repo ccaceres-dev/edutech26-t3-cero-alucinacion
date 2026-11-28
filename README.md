@@ -1,164 +1,185 @@
-# Ventanilla Única – Trámites estudiantiles automatizados
+# Ventanilla Única · Las faltas se justifican por Telegram y llegan solas a Moodle
 
-**Equipo:** Cero Alucinación · **Hackatón:** EduTech 26 · **Track 3:** Soluciones comerciales y administrativas para instituciones
+**EduTech Hackathon 2026 · Track 3: Soluciones comerciales y administrativas para instituciones**
+**Equipo:** Cero Alucinación · Jordan · Anderson · Carlos · Felipe
 
-> Bot de Telegram donde el representante hace sus trámites escolares sin ir al colegio.
-> n8n + IA clasifican la solicitud, leen el documento adjunto, piden aprobación al
-> responsable con un clic, actualizan el registro y avisan a todos.
+📖 **Cómo funciona cada flujo y qué falta:** [`docs/FLUJOS.md`](docs/FLUJOS.md)
+
+> El representante justifica la falta desde Telegram (texto + foto del certificado). La IA prepara la
+> solicitud, la tutora la aprueba con un botón y **Moodle se actualiza solo**. Con las mismas faltas,
+> el DECE recibe alertas de bienestar a tiempo. Y como valor agregado, los alumnos practican inglés.
 
 ---
 
-## 1. Problema
-
-Justificar faltas, pedir certificados o consultar pensiones obliga a los
-representantes a **ir al colegio o escribir a varias personas** (tutor, secretaría,
-inspección). Esto genera tres dolores concretos:
+## 🎯 Problema
 
 | Dolor | Quién lo sufre | Consecuencia |
 |---|---|---|
-| Trámites presenciales u horario de oficina | Representante | Pierde horas de trabajo por un papel |
-| Mismas consultas respondidas a mano, una por una | Secretaría / Inspección | Tiempo administrativo sin valor, errores de transcripción |
-| La justificación llega tarde o por un canal informal | Tutor/a de curso | Se entera tarde de las inasistencias, no hay seguimiento |
+| Justificar una falta obliga a ir al colegio, mandar un papel o escribir a varias personas | Representante | Pierde tiempo de trabajo por un trámite |
+| La justificación llega por canales sueltos (papel, correo, chat) y alguien la transcribe a mano | Secretaría / Inspección | Doble digitación, errores, nada centralizado |
+| La tutora se entera tarde y no distingue una falta justificada de una que preocupa | Tutor/a | Sin seguimiento a tiempo |
+| Las faltas sin explicación son una señal de alerta, pero nadie las cruza con cómo está el alumno | DECE | Se entera cuando el problema ya creció |
 
-## 2. Usuarios
+## 📊 Evidencia
 
-- **Representante (usuario principal):** padre/madre que trabaja y no puede ir al
-  colegio. Usa el celular y Telegram/WhatsApp a diario. Necesita resolver el trámite
-  en minutos y saber en qué estado está.
-- **Tutor/a de curso:** aprueba o rechaza justificaciones y da seguimiento a la
-  asistencia de su curso. Necesita decidir rápido, con la información completa.
-- **Secretaría / Inspección:** gestiona trámites y registros oficiales. Necesita un
-  registro único, ordenado y sin digitar dos veces.
+> Política del equipo **"Cero Alucinación"**: no publicamos cifras que no hayamos medido o citado. Lo que no está validado se marca como **hipótesis**.
 
-## 3. Evidencia
-
-> Política del equipo **"Cero Alucinación"**: no publicamos cifras que no hayamos
-> medido o citado. Lo que todavía no está validado se marca como **hipótesis**.
-
-**Lo que observamos (experiencia directa del equipo):**
-- Las justificaciones de faltas se entregan hoy en papel, por correo o por mensajes
-  sueltos al tutor, sin un registro centralizado.
-- Las preguntas a secretaría (certificados, valores de pensión, fechas) se repiten y
-  se responden manualmente.
-
-**Validación durante la hackatón** (se completa en [`docs/evidencia.md`](docs/evidencia.md)):
-- Mini-encuesta / entrevistas rápidas a representantes, docentes y personal
-  administrativo → resultados y número de respuestas en `docs/evidencia.md`.
-- Medición en la demo: tiempo de un trámite de justificación con el bot vs. el
-  proceso actual descrito por los entrevistados.
+- Hoy las justificaciones llegan en papel, por correo o por mensajes sueltos al tutor, sin un registro centralizado (experiencia directa del equipo).
+- Validación durante la hackatón (mini-encuesta y medición del tiempo de un trámite con el bot): ver [`docs/evidencia.md`](docs/evidencia.md).
 
 **Hipótesis a validar:**
 1. La justificación de faltas es el trámite más frecuente y el que más molesta.
-2. Un tutor aprueba más rápido con un botón en el celular que revisando papeles.
-3. La IA puede extraer fecha, estudiante y motivo de un certificado médico con
-   suficiente precisión para que una persona solo confirme.
+2. Una tutora aprueba más rápido con un botón en el celular que revisando papeles.
+3. La IA extrae fecha, estudiante y motivo de un certificado con suficiente precisión para que una persona solo confirme.
 
-## 4. Solución
+## 👥 Usuarios
 
-Un **bot conversacional** (Telegram) que funciona como ventanilla única:
+| Usuario | Qué hace |
+|---|---|
+| **Representante** | Justifica la falta desde Telegram en un minuto y sabe en qué estado está |
+| **Tutor/a** | Aprueba o rechaza con un botón, con los datos ya preparados |
+| **Secretaría** | Ve todas las solicitudes en un panel; no transcribe nada |
+| **DECE** | Recibe alertas cuando hay faltas sin justificar + señales de bienestar |
+| **Alumno** *(valor agregado)* | Nota de voz de 30 s en inglés cada mañana → consejo de speaking a su nivel |
 
-1. El representante escribe en lenguaje natural ("mi hijo faltó ayer porque estaba
-   enfermo") y opcionalmente adjunta una foto del certificado médico.
-2. **n8n + LLM** clasifica la solicitud (justificación, certificado, consulta de
-   pensión, otro) y extrae los datos (estudiante, fechas, motivo) del texto y de la
-   imagen.
-3. Se registra la solicitud en la base de datos con estado `pendiente`.
-4. El **tutor** recibe la solicitud en Telegram con botones **Aprobar / Rechazar**.
-5. Al decidir, n8n actualiza el registro y **notifica** al representante y a
-   secretaría/inspección.
-6. Secretaría ve todo en un **panel web** con filtros por estado y curso.
+## 💡 Solución
 
-**Principio de diseño:** la IA propone, la persona decide. Ninguna justificación se
-aprueba sin un clic humano.
+**1. Ventanilla Única (el centro)**
 
-## 5. Arquitectura
+1. El representante escribe al bot: *"Mateo faltó el miércoles, jueves y viernes por gripe"* + foto del certificado.
+2. **La IA extrae** estudiante, fechas y motivo, y **n8n lo valida contra Moodle**: ¿es su hijo? ¿hay faltas esos días?
+   Si falta un dato, **pregunta; no inventa** (y le muestra las faltas reales registradas).
+3. La tutora recibe la solicitud en Telegram con **✅ Aprobar / ❌ Rechazar**.
+4. Al aprobar, n8n marca esas faltas como **Justificadas (E)** en Moodle (`mod_attendance_update_user_status`).
+5. El representante recibe la confirmación. Secretaría lo ve en su panel, con el tiempo de respuesta.
 
-```mermaid
-flowchart LR
-    R[Representante<br/>Telegram] -->|mensaje / foto| T[Telegram Bot API]
-    T -->|webhook| N[n8n]
-    N -->|texto + imagen| L[LLM<br/>clasificación + extracción]
-    L -->|JSON validado| N
-    N <-->|leer / escribir| DB[(Base de datos<br/>Google Sheets / Supabase<br/>datos sintéticos)]
-    N -->|botones Aprobar / Rechazar| TU[Tutor/a<br/>Telegram]
-    TU -->|callback| N
-    N -->|notificación| R
-    N -->|notificación| S[Secretaría / Inspección]
-    DB --> P[Panel web<br/>secretaría]
+**La IA propone, la persona decide.** Ninguna falta se justifica sin el clic de la tutora.
+
+**2. Alertas al DECE (sobre las mismas faltas)**
+
+Las faltas que **nadie justificó** son la señal. El motor de riesgo las cruza con el ánimo del alumno:
+
+| Nivel | Regla |
+|---|---|
+| 🔴 Rojo (inmediata) | El alumno menciona autolesión, acoso o violencia (IA + red de seguridad de palabras clave) |
+| 🟠 Naranja | 3 días seguidos con ánimo bajo, o caída brusca frente a su propio promedio |
+| 🟡 Amarillo | Faltas seguidas **sin justificar** en Moodle (y ánimo a la baja) |
+
+Cuando la familia justifica, la falta deja de contar y el DECE ve el contexto ("justificada: gripe").
+
+**3. Valor agregado: speaking en inglés**
+
+En el ritual matutino, el alumno manda una nota de voz de 30 s (*"How are you feeling today, and why?"*).
+Recibe un consejo de inglés a su nivel (A1–C1) y esa misma nota alimenta las alertas de bienestar.
+El docente ve solo datos agregados del grupo.
+
+## 🏗️ Arquitectura
+
+```
+Representante ─┐                        ┌─► Gemini: extrae datos (texto + foto) / analiza la voz
+Tutor/a ───────┼─► Bot de Telegram ─► n8n ┤
+Alumno ────────┤   (un solo bot)          ├─► Moodle (API REST oficial)
+DECE ◄─────────┘                          │     · lee faltas (mod_attendance_get_sessions)
+                                          │     · escribe la justificación (update_user_status → E)
+                                          ├─► Motor de riesgo → alertas al DECE
+                                          └─► PostgreSQL → paneles: secretaría · DECE · docente
 ```
 
-Versión texto:
+| Componente | Tecnología |
+|---|---|
+| Sistema del colegio | **Moodle 5.3** + plugin **Attendance** (software libre, GPLv3) |
+| Orquestación | **n8n** self-hosted (8 flujos) |
+| Canal | **Telegram Bot API** (sin túnel: n8n consulta cada 3 s) · web de respaldo para el check-in |
+| IA | **Google Gemini** con salida JSON por esquema (extracción de solicitudes y análisis de voz) |
+| Datos propios | PostgreSQL 17: solicitudes, check-ins, alertas, vínculos de Telegram. **Moodle sigue siendo la fuente oficial** |
 
-```
-Telegram Bot → n8n (webhook) → LLM (clasificación + extracción de imagen)
-            → Base de datos (Google Sheets/Supabase, datos sintéticos)
-            → Aprobación del tutor (Telegram, botones) → Notificaciones
-            → Panel web para secretaría
-```
+### Integración con Moodle
 
-| Componente | Tecnología | Rol |
-|---|---|---|
-| Canal | Telegram Bot API | Entrada del representante y aprobación del tutor |
-| Orquestación | n8n | Flujo, reglas, reintentos, notificaciones |
-| IA | OpenAI GPT-4o mini (`gpt-4o-mini`) con salida JSON estructurada (Structured Outputs) | Clasificar intención y extraer datos de texto/imagen |
-| Datos | Google Sheets (MVP) o Supabase | Estudiantes, representantes, tutores, solicitudes |
-| Panel | Página web simple sobre la misma base | Vista de secretaría |
+n8n usa la **API REST estándar de Moodle** con un token de un servicio externo propio (`eight_pulse`) que solo tiene las funciones necesarias:
 
-Detalle técnico en [`docs/arquitectura.md`](docs/arquitectura.md).
+| Para qué | Función de Moodle |
+|---|---|
+| Identificar usuarios y roles (alumno, tutor/a, DECE) | `core_enrol_get_enrolled_users`, `core_user_get_users_by_field` |
+| Leer la asistencia del curso | `mod_attendance_get_sessions` |
+| **Escribir la justificación** (falta A → E) | `mod_attendance_update_user_status` |
 
-## 6. Alcance del MVP
+## 🔓 Abierto por diseño
 
-1. **Justificación de faltas de punta a punta** (flujo principal) – *en construcción*
-2. Certificado de matrícula en PDF – *si da el tiempo*
+- **Moodle y el plugin Attendance son software libre (GPLv3).** Nada de lo que integramos es cerrado.
+- **Solo APIs públicas y documentadas.** No tocamos la base de datos de Moodle: el colegio puede auditar qué funciones usamos (servicio `eight_pulse`, mínimo privilegio).
+- **Conector intercambiable.** El resto del sistema solo conoce un formato común (`alumno`, `fecha`, `estado`). Cambiar Moodle por otro sistema es cambiar solo el conector.
+- Nota honesta: n8n es *fair-code* (Sustainable Use License), no open source OSI. Se puede self-hostear gratis.
 
-Fuera de alcance: pagos de pensiones, integración con sistemas académicos reales,
-datos reales de estudiantes.
+## 🔒 Privacidad y "cero alucinación"
 
-## 7. Cómo ejecutar la demo
+1. **La IA propone, la persona decide**: la tutora aprueba cada justificación; el DECE decide qué hacer con cada alerta.
+2. **No se inventan datos**: si falta estudiante, fecha o motivo, el bot pregunta. Todo se valida contra Moodle.
+3. Fotos y audios **no se guardan**: se procesan y se descartan (solo queda el id de Telegram del adjunto).
+4. Solo la tutora registrada puede aprobar; una solicitud no se puede decidir dos veces.
+5. El docente ve **solo datos agregados** del grupo; el detalle de bienestar lo ve el DECE.
+6. **Solo datos sintéticos** en este repositorio.
 
-**Requisitos:** n8n (cloud o `npx n8n` / Docker), un bot de Telegram creado con
-[@BotFather](https://t.me/BotFather), una API key de OpenAI y una hoja de Google
-Sheets (o proyecto Supabase).
+## 🚀 Cómo levantarlo
+
+Requisitos: Docker Desktop, Node.js 24+, una API key de Gemini.
 
 ```bash
-cp .env.example .env        # completar las variables
+bash setup.sh                                   # levanta todo, instala Attendance, activa web services, crea el token en .env
+export $(cat .env) && node tools/seed-moodle.js # curso 9A-2026: 30 alumnos sintéticos y 10 días de asistencia
+bash tools/importar.sh                          # genera, importa y publica los 8 flujos de n8n + credencial
+bash tools/reset-demo.sh                        # representantes, check-ins sintéticos y estado inicial de la demo
 ```
 
-```bash
-docker run -it --rm -p 5678:5678 --env-file .env -v n8n_data:/home/node/.n8n docker.n8n.io/n8nio/n8n
-```
+Agregar a `.env` `GEMINI_API_KEY=...` y `TELEGRAM_BOT_TOKEN=...` (de @BotFather) y ejecutar `docker compose up -d n8n`.
 
-1. Abrir n8n en `http://localhost:5678`.
-2. Importar [`n8n/justificacion_faltas.json`](n8n/justificacion_faltas.json)
-   (*Workflows → Import from file*).
-3. Crear credenciales: **Telegram API** (token del bot), **Google Sheets** y una
-   credencial **OpenAI** con tu API key.
-4. Cargar los datos sintéticos de [`data/`](data/README.md) en la hoja de cálculo.
-5. Activar el workflow y escribirle al bot.
+| Flujo de n8n | URL |
+|---|---|
+| 01 Conector Moodle | `GET /webhook/asistencia?curso=9A-2026` |
+| 02 Check-in de voz | `POST /webhook/checkin` |
+| 03 Motor de riesgo | `POST /webhook/riesgo` |
+| 04 Paneles | `GET /webhook/panel/secretaria` · `/panel/dece` · `/panel/docente` |
+| 05 Barrido diario | lunes a viernes 10:00 · `POST /webhook/barrido` |
+| 06 App de check-in | `GET /webhook/app` |
+| 07 Bot de Telegram (representante, tutor, alumno, DECE) | `TELEGRAM_BOT_TOKEN` en `.env` |
+| 08 Ventanilla Única (justificación → Moodle) | `POST /webhook/ventanilla` · `/ventanilla/decision` |
 
-## 8. Estructura del repositorio
+Los JSON de `workflows/` se generan con `tools/build-workflows.js`: **no editarlos a mano**.
+
+En Git Bash (Windows) exporta antes `MSYS_NO_PATHCONV=1` para los comandos `docker cp/exec`.
+
+> **Nota:** `setup.sh` corrige una línea del plugin Attendance (`update_user_status` no declaraba `global $CFG` y fallaba al llamarse por web service).
+
+| Servicio | URL |
+|---|---|
+| Moodle | http://localhost:8081 (admin / `Pulse-Demo-2026!`) |
+| n8n | http://localhost:5679 |
+
+## 📁 Estructura del repositorio
 
 ```
 .
-├── README.md            ← este archivo
-├── AI_USAGE.md          ← uso de IA declarado
-├── PRIOR_WORK.md        ← trabajo previo a la hackatón
-├── LICENSE              ← MIT
-├── .env.example         ← variables de entorno (sin secretos)
-├── docs/                ← arquitectura, evidencia, demo
-├── n8n/                 ← workflows exportados (JSON)
-└── data/                ← datos sintéticos + descripción
+├── README.md                ← este archivo
+├── docs/FLUJOS.md           ← qué hace cada workflow + pendientes del equipo
+├── PENDIENTES.md            ← checklist del día y guion de la demo
+├── AI_USAGE.md · PRIOR_WORK.md · LICENSE
+├── docker-compose.yml       ← Moodle 5.3 + PostgreSQL 17 + n8n
+├── setup.sh                 ← instala Attendance, activa la API de Moodle, crea el token
+├── workflows/               ← los 8 flujos de n8n (generados por tools/build-workflows.js)
+├── tools/                   ← generador, importador, datos sintéticos, reset de la demo
+├── db/init/                 ← tablas propias (solicitudes, alertas, check-ins, Telegram)
+├── moodle/bootstrap.php     ← servicio web eight_pulse (mínimo privilegio)
+├── docs/                    ← arquitectura v1, demo, evidencia
+├── n8n/                     ← versión 1 (Google Sheets + OpenAI), reemplazada por workflows/07 y 08
+└── data/                    ← CSV de la versión 1 (los datos de la demo ahora viven en Moodle)
 ```
 
-## 9. Datos y privacidad
+## 🤖 Uso de IA (declaración)
 
-**Solo datos sintéticos.** Ningún nombre, cédula o documento corresponde a
-personas reales. Ver [`data/README.md`](data/README.md).
+- **En el producto:** Google Gemini para extraer los datos de las justificaciones (texto y foto del certificado), transcribir la voz, evaluar el nivel de inglés y estimar ánimo y riesgo. Salida siempre en JSON con esquema.
+- **Para construir:** usamos Claude (Anthropic) como asistente de código y de investigación. Detalle en [`AI_USAGE.md`](AI_USAGE.md).
 
-## 10. Uso de IA
+## 📅 Checkpoints
 
-Declarado en [`AI_USAGE.md`](AI_USAGE.md).
-
-## 11. Licencia
-
-[MIT](LICENSE).
+- [x] Checkpoint 1 (vie 19:00): problema, usuario y arquitectura
+- [ ] Checkpoint 2 (sáb 12:30): demo mínima de punta a punta
+- [ ] Entrega (sáb 14:00)

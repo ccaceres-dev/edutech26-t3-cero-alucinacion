@@ -1,0 +1,378 @@
+{
+  "name": "02 · Check-in de voz (Gemini)",
+  "nodes": [
+    {
+      "id": "n1",
+      "name": "POST /webhook/checkin",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "checkin",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "eight-pulse-checkin"
+    },
+    {
+      "id": "n2",
+      "name": "Preparar análisis",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Entrada (JSON):\n//   moodle_userid  (obligatorio) id del alumno en Moodle\n//   nombre         (opcional)\n//   audio_base64 + mime  → se analiza con Gemini (el audio NO se guarda)\n//   texto                → alternativa sin audio (también va a Gemini)\n//   analisis             → modo simulado/respaldo: se salta Gemini (demo sin internet)\nconst b = $json.body || {};\nif (!b.moodle_userid) throw new Error('Falta moodle_userid');\n\nif (b.analisis) return [{ json: { ...b, modo: 'simulado' } }];\n\nconst PROMPT = `Eres el asistente del ritual matutino de un colegio bilingüe en Quito.\nUn alumno de 12 a 17 años respondió en voz alta: \"How are you feeling today, and why?\".\nPuede haber respondido en inglés o en español.\n\nDevuelve SOLO el JSON pedido:\n- transcripcion: lo que dijo, literal.\n- idioma: \"en\" o \"es\".\n- nivel_cefr: nivel estimado de inglés (A1, A2, B1, B2, C1). Si habló en español, \"NA\".\n- consejo: UN consejo corto y amable para mejorar su inglés, a su nivel, en inglés simple,\n  seguido de la traducción al español entre paréntesis. Empieza reconociendo algo que hizo bien.\n- error_comun: etiqueta corta del error principal (ej. \"past simple\", \"subject-verb agreement\",\n  \"pronunciation: th\"). \"ninguno\" si no hay.\n- animo: 1 (muy mal) a 5 (muy bien), según lo que dice y cómo lo dice.\n- energia: 1 a 5.\n- riesgo: \"palabra_riesgo\" si menciona autolesión, ideas de muerte, acoso/bullying,\n  violencia o maltrato en casa, abuso, o que alguien le hace daño. Si no, \"ninguno\".\n- frase_riesgo: la frase exacta que motivó el riesgo, o \"\".\nNo diagnostiques. No inventes. Si el audio no se entiende, transcripcion = \"\" y animo = 3.`;\n\nconst parts = [{ text: PROMPT }];\nif (b.audio_base64) parts.push({ inlineData: { mimeType: b.mime || 'audio/ogg', data: b.audio_base64 } });\nelse if (b.texto) parts.push({ text: 'Respuesta del alumno (texto): ' + b.texto });\nelse throw new Error('Envía audio_base64, texto o analisis');\n\nconst S = (type, extra = {}) => ({ type, ...extra });\nconst gemini = {\n  contents: [{ role: 'user', parts }],\n  generationConfig: {\n    temperature: 0.2,\n    responseMimeType: 'application/json',\n    responseSchema: S('OBJECT', {\n      properties: {\n        transcripcion: S('STRING'), idioma: S('STRING', { enum: ['en', 'es'] }),\n        nivel_cefr: S('STRING', { enum: ['A1', 'A2', 'B1', 'B2', 'C1', 'NA'] }),\n        consejo: S('STRING'), error_comun: S('STRING'),\n        animo: S('INTEGER'), energia: S('INTEGER'),\n        riesgo: S('STRING', { enum: ['ninguno', 'palabra_riesgo'] }), frase_riesgo: S('STRING'),\n      },\n      required: ['transcripcion', 'idioma', 'nivel_cefr', 'consejo', 'error_comun', 'animo', 'energia', 'riesgo', 'frase_riesgo'],\n    }),\n  },\n};\n// Importante: no reenviamos el audio a ningún otro nodo ni lo guardamos.\nreturn [{ json: { moodle_userid: b.moodle_userid, nombre: b.nombre || null, curso: b.curso || '9A-2026', modo: 'gemini', gemini } }];"
+      },
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "id": "n3",
+      "name": "¿Usar Gemini?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.modo === 'gemini' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "id": "n4",
+      "name": "Gemini: modelo principal",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://generativelanguage.googleapis.com/v1beta/models/' + ($env.GEMINI_MODEL || 'gemini-3.5-flash-lite') + ':generateContent' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-goog-api-key",
+              "value": "={{ $env.GEMINI_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Preparar análisis').first().json.gemini) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "position": [
+        720,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n5",
+      "name": "¿Falló el principal?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ !$json.candidates }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "id": "n6",
+      "name": "Gemini: modelo de respaldo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://generativelanguage.googleapis.com/v1beta/models/' + ($env.GEMINI_MODEL_RESPALDO || 'gemini-3.6-flash') + ':generateContent' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-goog-api-key",
+              "value": "={{ $env.GEMINI_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Preparar análisis').first().json.gemini) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "position": [
+        1200,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 2
+    },
+    {
+      "id": "n7",
+      "name": "Leer respuesta de Gemini",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const prev = $('Preparar análisis').first().json;\nconst txt = $json.candidates?.[0]?.content?.parts?.map(p => p.text).join('') || '{}';\nlet analisis;\ntry { analisis = JSON.parse(txt); } catch { throw new Error('Gemini no devolvió JSON: ' + txt.slice(0, 200)); }\nreturn [{ json: { moodle_userid: prev.moodle_userid, nombre: prev.nombre, curso: prev.curso, analisis } }];"
+      },
+      "position": [
+        1440,
+        0
+      ]
+    },
+    {
+      "id": "n8",
+      "name": "Normalizar + red de seguridad",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const j = $json;\nconst a = j.analisis || {};\nconst clamp = (v, d = 3) => Math.min(5, Math.max(1, Math.round(Number(v) || d)));\n\n// Red de seguridad: aunque la IA no lo marque, ciertas palabras SIEMPRE escalan al DECE.\nconst RIESGO = /(suicid|matarme|me quiero morir|no quiero vivir|hacerme daño|cortarme|kill myself|want to die|hurt myself|self[- ]harm|me pegan|me golpea|abus|bullying|me molestan todos|acoso|they hit me|nobody likes me)/i;\nconst texto = a.transcripcion || '';\nconst riesgo = (a.riesgo === 'palabra_riesgo' || RIESGO.test(texto)) ? 'palabra_riesgo' : 'ninguno';\n\nreturn [{ json: {\n  moodle_userid: Number(j.moodle_userid),\n  nombre: j.nombre || null,\n  curso: j.curso || '9A-2026',\n  idioma: a.idioma === 'es' ? 'es' : 'en',\n  transcripcion: texto,\n  nivel_cefr: a.nivel_cefr || 'NA',\n  consejo: a.consejo || '',\n  error_comun: a.error_comun || 'ninguno',\n  animo: clamp(a.animo),\n  energia: clamp(a.energia),\n  riesgo,\n  frase_riesgo: a.frase_riesgo || (riesgo !== 'ninguno' ? (texto.match(RIESGO) || [''])[0] : ''),\n} }];"
+      },
+      "position": [
+        1680,
+        0
+      ]
+    },
+    {
+      "id": "n9",
+      "name": "Guardar check-in",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO checkins (moodle_userid, nombre, idioma, transcripcion, nivel_cefr, consejo, error_comun, animo, energia, riesgo)\nVALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)\nON CONFLICT (moodle_userid, fecha) DO UPDATE SET\n  nombre = EXCLUDED.nombre, idioma = EXCLUDED.idioma, transcripcion = EXCLUDED.transcripcion,\n  nivel_cefr = EXCLUDED.nivel_cefr, consejo = EXCLUDED.consejo, error_comun = EXCLUDED.error_comun,\n  animo = EXCLUDED.animo, energia = EXCLUDED.energia, riesgo = EXCLUDED.riesgo, creado = now()\nRETURNING id",
+        "options": {
+          "queryReplacement": "={{ [$json.moodle_userid, $json.nombre, $json.idioma, $json.transcripcion, $json.nivel_cefr, $json.consejo, $json.error_comun, $json.animo, $json.energia, $json.riesgo] }}"
+        }
+      },
+      "position": [
+        1920,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      }
+    },
+    {
+      "id": "n10",
+      "name": "Evaluar riesgo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/riesgo",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ moodle_userid: $('Normalizar + red de seguridad').first().json.moodle_userid, nombre: $('Normalizar + red de seguridad').first().json.nombre, curso: $('Normalizar + red de seguridad').first().json.curso }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "position": [
+        2160,
+        0
+      ]
+    },
+    {
+      "id": "n11",
+      "name": "Responder al alumno",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({\n  ok: true,\n  consejo: $('Normalizar + red de seguridad').first().json.consejo,\n  nivel_cefr: $('Normalizar + red de seguridad').first().json.nivel_cefr,\n  transcripcion: $('Normalizar + red de seguridad').first().json.transcripcion,\n  mensaje: 'Thanks for sharing! / ¡Gracias por compartir!',\n  _demo_alertas: $json.alertas\n}) }}",
+        "options": {}
+      },
+      "position": [
+        2400,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "POST /webhook/checkin": {
+      "main": [
+        [
+          {
+            "node": "Preparar análisis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar análisis": {
+      "main": [
+        [
+          {
+            "node": "¿Usar Gemini?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Usar Gemini?": {
+      "main": [
+        [
+          {
+            "node": "Gemini: modelo principal",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalizar + red de seguridad",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini: modelo principal": {
+      "main": [
+        [
+          {
+            "node": "¿Falló el principal?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Falló el principal?": {
+      "main": [
+        [
+          {
+            "node": "Gemini: modelo de respaldo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Leer respuesta de Gemini",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini: modelo de respaldo": {
+      "main": [
+        [
+          {
+            "node": "Leer respuesta de Gemini",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer respuesta de Gemini": {
+      "main": [
+        [
+          {
+            "node": "Normalizar + red de seguridad",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalizar + red de seguridad": {
+      "main": [
+        [
+          {
+            "node": "Guardar check-in",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar check-in": {
+      "main": [
+        [
+          {
+            "node": "Evaluar riesgo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluar riesgo": {
+      "main": [
+        [
+          {
+            "node": "Responder al alumno",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "id": "pulse02wf0000000"
+}

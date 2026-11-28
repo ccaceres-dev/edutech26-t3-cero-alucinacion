@@ -1,0 +1,1175 @@
+{
+  "name": "08 · Ventanilla Única: justificación de faltas → Moodle",
+  "nodes": [
+    {
+      "id": "n77",
+      "name": "POST /webhook/ventanilla",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ventanilla",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "eight-pulse-ventanilla"
+    },
+    {
+      "id": "n78",
+      "name": "Hijos del representante",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT moodle_userid, nombre AS rep_nombre FROM representantes WHERE usuario = $1",
+        "options": {
+          "queryReplacement": "={{ [$json.body.usuario] }}"
+        }
+      },
+      "position": [
+        240,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "n79",
+      "name": "Moodle: faltas del curso (conector 01)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "http://localhost:5678/webhook/asistencia?curso=9A-2026",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "id": "n80",
+      "name": "¿Trae foto?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ !!$('POST /webhook/ventanilla').first().json.body.foto }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "id": "n81",
+      "name": "Telegram: ubicar foto",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/getFile?file_id=' + $('POST /webhook/ventanilla').first().json.body.foto }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "id": "n82",
+      "name": "Telegram: descargar foto",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "={{ 'https://api.telegram.org/file/bot' + $env.TELEGRAM_BOT_TOKEN + '/' + $json.result.file_path }}",
+        "options": {
+          "timeout": 20000,
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "position": [
+        1200,
+        0
+      ]
+    },
+    {
+      "id": "n83",
+      "name": "Foto a base64 (no se guarda)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const buf = await this.helpers.getBinaryDataBuffer(0, 'data');\nconst ruta = $('Telegram: ubicar foto').first().json.result?.file_path || '';\nconst mime = ruta.endsWith('.pdf') ? 'application/pdf' : ruta.endsWith('.png') ? 'image/png' : 'image/jpeg';\nreturn [{ json: { foto_b64: buf.toString('base64'), foto_mime: mime } }];"
+      },
+      "position": [
+        1440,
+        0
+      ]
+    },
+    {
+      "id": "n84",
+      "name": "Preparar extracción",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Entrada: { chat_id, usuario (rep), nombre, texto, foto (file_id de Telegram) }\n// Modo simulado para pruebas sin IA: { ..., analisis: {...} }\nconst b = $('POST /webhook/ventanilla').first().json.body;\nconst reps = $('Hijos del representante').all().map(i => i.json).filter(r => r.moodle_userid);\nconst asis = $('Moodle: faltas del curso (conector 01)').first().json.alumnos || [];\nconst hijos = reps.map(r => {\n  const a = asis.find(x => x.alumno === Number(r.moodle_userid)) || {};\n  return { id: Number(r.moodle_userid), nombre: a.nombre || ('Alumno ' + r.moodle_userid), faltas: a.faltasDetalle || [] };\n});\nconst hoy = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);\nconst DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];\nconst diaDe = f => DIAS[new Date(f + 'T12:00:00Z').getUTCDay()];\nconst base = { chat_id: b.chat_id, rep_usuario: b.usuario, rep_nombre: reps[0]?.rep_nombre || b.nombre || null,\n  texto: b.texto || '', foto_file_id: b.foto || null, hijos, hoy };\n\nif (b.analisis) return [{ json: { ...base, modo: 'simulado', analisis: b.analisis } }];\n\nconst contexto = hijos.map(h => '- ' + h.nombre + ': faltas sin justificar el ' +\n  (h.faltas.map(f => diaDe(f.fecha) + ' ' + f.fecha).join(', ') || 'ninguna')).join('\\n');\nconst PROMPT = `Eres la Ventanilla Única de un colegio en Quito. Un representante (padre, madre o tutor legal)\nescribió por Telegram. Hoy es ${diaDe(hoy)} ${hoy} (zona America/Guayaquil).\n\nSus hijos/as en el colegio y las faltas que Moodle tiene registradas:\n${contexto}\n\nExtrae SOLO lo que el mensaje (y la imagen, si hay) dice. NO inventes nada:\n- tipo: \"justificacion\" (justificar una o varias faltas), \"certificado\" (pide un certificado),\n  \"pension\" (pregunta por pagos) u \"otro\".\n- estudiante_nombre: el nombre del hijo/a mencionado, o \"\" si no lo dice.\n- fecha_inicio / fecha_fin: YYYY-MM-DD. Resuelve fechas relativas (\"ayer\", \"el lunes\", \"esta semana\")\n  contra la fecha de hoy y las faltas registradas. \"\" si el mensaje no da ninguna pista de fecha.\n  Si es un solo día, fecha_fin = fecha_inicio.\n- motivo: motivo de la falta en pocas palabras (ej. \"gripe\", \"cita médica\", \"calamidad doméstica\"), o \"\".\n- tiene_certificado_medico: true solo si la imagen es un certificado médico o el mensaje dice que lo adjunta.\n- datos_faltantes: lista de lo que falta para tramitarla (\"estudiante\", \"fecha\", \"motivo\").\n- respuesta_sugerida: una frase corta y amable para el representante, en español.`;\n\nconst parts = [{ text: PROMPT }, { text: 'Mensaje del representante: ' + (b.texto || '(sin texto, solo adjunto)') }];\nif ($json.foto_b64) parts.push({ inlineData: { mimeType: $json.foto_mime, data: $json.foto_b64 } });\n\nconst S = (type, extra = {}) => ({ type, ...extra });\nconst gemini = {\n  contents: [{ role: 'user', parts }],\n  generationConfig: {\n    temperature: 0,\n    responseMimeType: 'application/json',\n    responseSchema: S('OBJECT', {\n      properties: {\n        tipo: S('STRING', { enum: ['justificacion', 'certificado', 'pension', 'otro'] }),\n        estudiante_nombre: S('STRING'), fecha_inicio: S('STRING'), fecha_fin: S('STRING'), motivo: S('STRING'),\n        tiene_certificado_medico: S('BOOLEAN'), datos_faltantes: S('ARRAY', { items: S('STRING') }),\n        respuesta_sugerida: S('STRING'),\n      },\n      required: ['tipo', 'estudiante_nombre', 'fecha_inicio', 'fecha_fin', 'motivo', 'tiene_certificado_medico', 'datos_faltantes', 'respuesta_sugerida'],\n    }),\n  },\n};\nreturn [{ json: { ...base, modo: 'gemini', gemini } }];"
+      },
+      "position": [
+        1680,
+        0
+      ]
+    },
+    {
+      "id": "n85",
+      "name": "¿Usar Gemini? ",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.modo === 'gemini' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        1920,
+        0
+      ]
+    },
+    {
+      "id": "n86",
+      "name": "Gemini: extraer datos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://generativelanguage.googleapis.com/v1beta/models/' + ($env.GEMINI_MODEL || 'gemini-3.5-flash-lite') + ':generateContent' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-goog-api-key",
+              "value": "={{ $env.GEMINI_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Preparar extracción').first().json.gemini) }}",
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "position": [
+        2160,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n87",
+      "name": "¿Falló el principal? ",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ !$json.candidates }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        2400,
+        0
+      ]
+    },
+    {
+      "id": "n88",
+      "name": "Gemini: respaldo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://generativelanguage.googleapis.com/v1beta/models/' + ($env.GEMINI_MODEL_RESPALDO || 'gemini-3.6-flash') + ':generateContent' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-goog-api-key",
+              "value": "={{ $env.GEMINI_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Preparar extracción').first().json.gemini) }}",
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "position": [
+        2640,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n89",
+      "name": "Validar solicitud (cero alucinación)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// La IA propone; aquí se valida contra Moodle. Si falta algo, se pregunta: no se inventa.\nconst p = $('Preparar extracción').first().json;\nlet a = null;\nif (p.modo === 'simulado') a = p.analisis;\nelse { try { a = JSON.parse($json.candidates?.[0]?.content?.parts?.map(x => x.text).join('') || ''); } catch {} }\n\nconst DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];\nconst fmt = f => { const d = new Date(f + 'T12:00:00Z'); return DIAS[d.getUTCDay()] + ' ' + d.getUTCDate() + '/' + (d.getUTCMonth() + 1); };\nconst norm = s => String(s || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase();\nconst out = (respuesta, extra = {}) => [{ json: { accion: 'responder', chat_id: p.chat_id, respuesta, analisis: a, ...extra } }];\n\nif (!a) return out('😕 No pude procesar tu mensaje en este momento. Intenta otra vez en unos minutos, por favor.');\nif (!p.hijos.length) return out('No encuentro estudiantes asociados a tu usuario. Comunícate con secretaría, por favor.');\nif (a.tipo !== 'justificacion') return out(a.tipo === 'otro'\n  ? (a.respuesta_sugerida || 'Por aquí puedo ayudarte a justificar faltas. Cuéntame qué día faltó tu hijo/a y por qué.')\n  : 'Por ahora por este canal solo tramito justificaciones de faltas. Para ' + (a.tipo === 'pension' ? 'pensiones' : 'certificados') + ', comunícate con secretaría.');\n\n// ¿De qué hijo/a? Debe ser uno de los suyos en Moodle\nconst n = norm(a.estudiante_nombre);\nlet hijo = n ? p.hijos.find(h => n.includes(norm(h.nombre).split(' ')[0])) : null;\nif (!hijo && p.hijos.length === 1) hijo = p.hijos[0];\nif (!hijo) return out('¿De cuál de tus hijos/as es la justificación: ' + p.hijos.map(h => h.nombre.split(' ')[0]).join(' o ') + '? Escríbeme de nuevo con su nombre, la fecha y el motivo.');\nconst nom = hijo.nombre.split(' ')[0];\n\nconst pend = hijo.faltas;\nif (!pend.length) return out('✅ ' + hijo.nombre + ' no tiene faltas sin justificar en el sistema. No hace falta hacer nada. 🙂');\nconst lista = pend.map(f => fmt(f.fecha)).join(', ');\nif (!a.fecha_inicio) return out('📅 ¿Qué día(s) faltó ' + nom + '? En el sistema tiene faltas sin justificar el ' + lista + '.\\nEscríbeme de nuevo con la fecha y el motivo.');\nif (!a.motivo) return out('📝 ¿Cuál fue el motivo de la falta de ' + nom + '? Escríbeme de nuevo con la fecha y el motivo (ej. \"faltó el ' + fmt(pend[0].fecha) + ' por gripe\").');\n\nconst fi = a.fecha_inicio, ff = a.fecha_fin || a.fecha_inicio;\nconst ses = pend.filter(f => f.fecha >= fi && f.fecha <= ff);\nif (!ses.length) return out('🤔 No encuentro faltas sin justificar de ' + nom + ' ' + (fi === ff ? 'el ' + fmt(fi) : 'entre el ' + fmt(fi) + ' y el ' + fmt(ff)) +\n  '. En el sistema tiene faltas el ' + lista + '. ¿Me confirmas la fecha?');\n\nreturn [{ json: { accion: 'crear', chat_id: p.chat_id, rep_usuario: p.rep_usuario, rep_nombre: p.rep_nombre,\n  moodle_userid: hijo.id, alumno: hijo.nombre, fecha_inicio: ses[0].fecha, fecha_fin: ses[ses.length - 1].fecha,\n  motivo: a.motivo, tiene_certificado: !!a.tiene_certificado_medico, certificado_file_id: p.foto_file_id,\n  sesiones: ses, fechas_txt: ses.map(f => fmt(f.fecha)).join(', '), mensaje_original: p.texto, analisis: a } }];"
+      },
+      "position": [
+        2880,
+        0
+      ]
+    },
+    {
+      "id": "n90",
+      "name": "¿Crear solicitud?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.accion === 'crear' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        3120,
+        0
+      ]
+    },
+    {
+      "id": "n91",
+      "name": "Guardar solicitud",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO solicitudes (rep_usuario, rep_nombre, rep_chat_id, moodle_userid, alumno, fecha_inicio, fecha_fin, motivo,\n  tiene_certificado, certificado_file_id, sesiones, mensaje_original)\nVALUES ($1, $2, $3, $4, $5, $6::date, $7::date, $8, $9, NULLIF($10, ''), $11::jsonb, $12)\nRETURNING id",
+        "options": {
+          "queryReplacement": "={{ [$json.rep_usuario, $json.rep_nombre, $json.chat_id, $json.moodle_userid, $json.alumno, $json.fecha_inicio, $json.fecha_fin, $json.motivo, $json.tiene_certificado, $json.certificado_file_id || \"\", JSON.stringify($json.sesiones), $json.mensaje_original] }}"
+        }
+      },
+      "position": [
+        3360,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      }
+    },
+    {
+      "id": "n92",
+      "name": "Tutores (Telegram)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT chat_id FROM telegram_vinculos WHERE rol = 'tutor'",
+        "options": {}
+      },
+      "position": [
+        3600,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "n93",
+      "name": "Mensajes: representante y tutor",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const s = $('Validar solicitud (cero alucinación)').first().json;\nconst id = $('Guardar solicitud').first().json.id;\nconst cod = 'SOL-' + String(id).padStart(4, '0');\nconst chats = $input.all().map(i => i.json.chat_id).filter(Boolean);\nconst m = [];\nm.push({ metodo: 'sendMessage', payload: { chat_id: s.chat_id, text:\n  '📨 Recibido. Solicitud ' + cod + '\\n\\nEstudiante: ' + s.alumno + '\\nFaltas: ' + s.fechas_txt + '\\nMotivo: ' + s.motivo +\n  (s.certificado_file_id ? '\\nCertificado: adjunto 📎' : '') + '\\n\\nLa envié a la tutora para su aprobación. Te aviso apenas responda.' } });\nfor (const t of chats) {\n  if (s.certificado_file_id) m.push({ metodo: 'sendPhoto', payload: { chat_id: t, photo: s.certificado_file_id, caption: '📎 Adjunto de ' + cod } });\n  m.push({ metodo: 'sendMessage', payload: { chat_id: t,\n    text: '📝 Nueva justificación ' + cod + '\\n\\nEstudiante: ' + s.alumno + '\\nRepresentante: ' + (s.rep_nombre || '') +\n      '\\nFaltas: ' + s.fechas_txt + '\\nMotivo: ' + s.motivo + '\\nCertificado médico: ' + (s.tiene_certificado ? 'sí' : 'no') +\n      '\\n\\nMensaje: \"' + (s.mensaje_original || '') + '\"\\n\\n🤖 La IA preparó estos datos. Tú decides:',\n    reply_markup: { inline_keyboard: [[{ text: '✅ Aprobar', callback_data: 'aprobar:' + id }, { text: '❌ Rechazar', callback_data: 'rechazar:' + id }]] } } });\n}\nreturn m.map(x => ({ json: { ...x, codigo: cod, id } }));"
+      },
+      "position": [
+        3840,
+        0
+      ]
+    },
+    {
+      "id": "n94",
+      "name": "Mensaje al representante",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "return [{ json: { metodo: 'sendMessage', payload: { chat_id: $json.chat_id, text: $json.respuesta } } }];"
+      },
+      "position": [
+        3360,
+        180
+      ]
+    },
+    {
+      "id": "n95",
+      "name": "Telegram: enviar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/' + $json.metodo }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "position": [
+        4080,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n96",
+      "name": "Resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const v = $('Validar solicitud (cero alucinación)').first().json;\nlet codigo = null;\ntry { codigo = $('Mensajes: representante y tutor').first().json.codigo; } catch {}\nreturn [{ json: { ok: true, accion: v.accion, codigo, respuesta: v.respuesta || null, alumno: v.alumno || null,\n  fechas: v.fechas_txt || null, motivo: v.motivo || null, analisis_ia: v.analisis, mensajes: $input.all().length } }];"
+      },
+      "position": [
+        4320,
+        0
+      ]
+    },
+    {
+      "id": "n97",
+      "name": "POST /webhook/ventanilla/decision",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ventanilla/decision",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "position": [
+        0,
+        180
+      ],
+      "webhookId": "eight-pulse-ventanilla-decision"
+    },
+    {
+      "id": "n98",
+      "name": "Leer decisión",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const c = $json.body?.callback_query;\nif (!c) throw new Error('Falta callback_query');\nconst [accion, id] = String(c.data || '').split(':');\nreturn [{ json: { accion, id: Number(id), tutor_chat: c.from.id, callback_id: c.id,\n  msg_chat: c.message?.chat?.id, msg_id: c.message?.message_id } }];"
+      },
+      "position": [
+        240,
+        180
+      ]
+    },
+    {
+      "id": "n99",
+      "name": "Solicitud + tutor",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT s.*, (SELECT row_to_json(v) FROM telegram_vinculos v WHERE v.chat_id = $2 AND v.rol = 'tutor') AS tutor\nFROM solicitudes s WHERE s.id = $1",
+        "options": {
+          "queryReplacement": "={{ [$json.id, $json.tutor_chat] }}"
+        }
+      },
+      "position": [
+        480,
+        180
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "n100",
+      "name": "Validar decisión",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const d = $('Leer decisión').first().json;\nconst s = $json;\nconst negar = text => [{ json: { valida: false, s, mensajes: [{ metodo: 'answerCallbackQuery', payload: { callback_query_id: d.callback_id, text, show_alert: true } }] } }];\nif (!s.id) return negar('No encuentro esa solicitud.');\nif (!s.tutor) return negar('Solo un/a tutor/a registrado/a puede decidir.');\nif (s.estado !== 'pendiente') return negar('Esta solicitud ya fue ' + s.estado + '.');\nif (!['aprobar', 'rechazar'].includes(d.accion)) return negar('Acción no válida.');\nreturn [{ json: { valida: true, aprobar: d.accion === 'aprobar', s } }];"
+      },
+      "position": [
+        720,
+        180
+      ]
+    },
+    {
+      "id": "n101",
+      "name": "¿Decisión válida?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.valida }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        960,
+        180
+      ]
+    },
+    {
+      "id": "n102",
+      "name": "Aviso al tutor",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "return $json.mensajes.map(m => ({ json: m }));"
+      },
+      "position": [
+        1200,
+        180
+      ]
+    },
+    {
+      "id": "n103",
+      "name": "¿Aprobar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.aprobar }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        1200,
+        360
+      ]
+    },
+    {
+      "id": "n104",
+      "name": "Una falta por item",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const s = $json.s;\nreturn (s.sesiones || []).map(f => ({ json: { sessionid: f.sessionid, studentid: s.moodle_userid,\n  takenbyid: s.tutor.moodle_userid, statusid: f.statusid, statusset: f.statusset || 0 } }));"
+      },
+      "position": [
+        1440,
+        180
+      ]
+    },
+    {
+      "id": "n105",
+      "name": "Moodle: marcar falta como justificada (E)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "={{ $env.MOODLE_URL + '/webservice/rest/server.php' }}",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "wstoken",
+              "value": "={{ $env.MOODLE_TOKEN }}"
+            },
+            {
+              "name": "wsfunction",
+              "value": "mod_attendance_update_user_status"
+            },
+            {
+              "name": "moodlewsrestformat",
+              "value": "json"
+            },
+            {
+              "name": "sessionid",
+              "value": "={{ $json.sessionid }}"
+            },
+            {
+              "name": "studentid",
+              "value": "={{ $json.studentid }}"
+            },
+            {
+              "name": "takenbyid",
+              "value": "={{ $json.takenbyid }}"
+            },
+            {
+              "name": "statusid",
+              "value": "={{ $json.statusid }}"
+            },
+            {
+              "name": "statusset",
+              "value": "={{ $json.statusset }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000,
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "position": [
+        1680,
+        180
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n106",
+      "name": "¿Moodle OK?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const r = $input.all().map(i => i.json);\nconst ok = r.length > 0 && r.every(x => { const t = typeof x.data === 'string' ? x.data : JSON.stringify(x); return t.includes('OK') && !/exception|errorcode|\"error\"/.test(t); });\nreturn [{ json: { moodle_ok: ok, detalle: r } }];"
+      },
+      "position": [
+        1920,
+        180
+      ]
+    },
+    {
+      "id": "n107",
+      "name": "Actualizar solicitud",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE solicitudes SET estado = $2, decidido_por = $3, fecha_decision = now(), moodle_ok = $4\nWHERE id = $1 AND estado = 'pendiente'\nRETURNING id",
+        "options": {
+          "queryReplacement": "={{ [$('Validar decisión').first().json.s.id, $('Validar decisión').first().json.aprobar ? 'aprobada' : 'rechazada', $('Validar decisión').first().json.s.tutor.nombre, $json.moodle_ok ?? null] }}"
+        }
+      },
+      "position": [
+        2160,
+        180
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      }
+    },
+    {
+      "id": "n108",
+      "name": "Notificar a todos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const v = $('Validar decisión').first().json;\nconst d = $('Leer decisión').first().json;\nconst s = v.s;\nlet moodleOk = null;\ntry { moodleOk = $('¿Moodle OK?').first().json.moodle_ok; } catch {}\nconst cod = 'SOL-' + String(s.id).padStart(4, '0');\nconst DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];\nconst fmt = f => { const x = new Date(String(f).slice(0, 10) + 'T12:00:00Z'); return DIAS[x.getUTCDay()] + ' ' + x.getUTCDate() + '/' + (x.getUTCMonth() + 1); };\nconst fechas = (s.sesiones || []).map(f => fmt(f.fecha)).join(', ');\nconst tutor = s.tutor.nombre;\nconst m = [];\nif (v.aprobar) {\n  m.push({ metodo: 'answerCallbackQuery', payload: { callback_query_id: d.callback_id,\n    text: moodleOk ? '✅ Aprobada y registrada en Moodle' : '⚠️ Aprobada, pero Moodle no respondió: revisar en secretaría', show_alert: !moodleOk } });\n  if (d.msg_chat) m.push({ metodo: 'editMessageText', payload: { chat_id: d.msg_chat, message_id: d.msg_id,\n    text: '✅ APROBADA por ' + tutor + '\\n' + cod + ' · ' + s.alumno + '\\nFaltas: ' + fechas + ' · ' + s.motivo +\n      (moodleOk ? '\\n\\nMoodle: faltas marcadas como justificadas.' : '\\n\\n⚠️ Moodle no se actualizó.') } });\n  if (s.rep_chat_id) m.push({ metodo: 'sendMessage', payload: { chat_id: s.rep_chat_id,\n    text: '✅ Tu justificación ' + cod + ' fue aprobada por ' + tutor + '.\\n\\nLas faltas de ' + s.alumno.split(' ')[0] + ' del ' + fechas +\n      ' ya figuran como justificadas en el sistema del colegio. ¡Gracias!' } });\n} else {\n  m.push({ metodo: 'answerCallbackQuery', payload: { callback_query_id: d.callback_id, text: 'Solicitud rechazada' } });\n  if (d.msg_chat) m.push({ metodo: 'editMessageText', payload: { chat_id: d.msg_chat, message_id: d.msg_id,\n    text: '❌ RECHAZADA por ' + tutor + '\\n' + cod + ' · ' + s.alumno + '\\nFaltas: ' + fechas + ' · ' + s.motivo } });\n  if (s.rep_chat_id) m.push({ metodo: 'sendMessage', payload: { chat_id: s.rep_chat_id,\n    text: '❌ Tu justificación ' + cod + ' no fue aprobada por ' + tutor + '. Si necesitas más información, comunícate con la tutora o con secretaría.' } });\n}\nreturn m.map(x => ({ json: x }));"
+      },
+      "position": [
+        2400,
+        180
+      ]
+    },
+    {
+      "id": "n109",
+      "name": "Telegram: avisos de la decisión",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/' + $json.metodo }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "position": [
+        2640,
+        180
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n111",
+      "name": "Re-evaluar riesgo (03)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/riesgo",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ moodle_userid: $('Validar decisión').first().json.s.moodle_userid, nombre: $('Validar decisión').first().json.s.alumno, curso: '9A-2026' }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "position": [
+        2880,
+        180
+      ],
+      "onError": "continueRegularOutput",
+      "executeOnce": true
+    },
+    {
+      "id": "n110",
+      "name": "Resultado de la decisión",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const v = $('Validar decisión').first().json;\nlet moodle_ok = null;\ntry { moodle_ok = $('¿Moodle OK?').first().json.moodle_ok; } catch {}\nlet moodle_detalle = null;\ntry { moodle_detalle = $('¿Moodle OK?').first().json.detalle; } catch {}\nreturn [{ json: { ok: v.valida, solicitud: v.s?.id, estado: v.valida ? (v.aprobar ? 'aprobada' : 'rechazada') : v.s?.estado, moodle_ok, moodle_detalle } }];"
+      },
+      "position": [
+        3120,
+        180
+      ]
+    }
+  ],
+  "connections": {
+    "POST /webhook/ventanilla": {
+      "main": [
+        [
+          {
+            "node": "Hijos del representante",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hijos del representante": {
+      "main": [
+        [
+          {
+            "node": "Moodle: faltas del curso (conector 01)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Moodle: faltas del curso (conector 01)": {
+      "main": [
+        [
+          {
+            "node": "¿Trae foto?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Trae foto?": {
+      "main": [
+        [
+          {
+            "node": "Telegram: ubicar foto",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Preparar extracción",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram: ubicar foto": {
+      "main": [
+        [
+          {
+            "node": "Telegram: descargar foto",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram: descargar foto": {
+      "main": [
+        [
+          {
+            "node": "Foto a base64 (no se guarda)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Foto a base64 (no se guarda)": {
+      "main": [
+        [
+          {
+            "node": "Preparar extracción",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar extracción": {
+      "main": [
+        [
+          {
+            "node": "¿Usar Gemini? ",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Usar Gemini? ": {
+      "main": [
+        [
+          {
+            "node": "Gemini: extraer datos",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Validar solicitud (cero alucinación)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini: extraer datos": {
+      "main": [
+        [
+          {
+            "node": "¿Falló el principal? ",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Falló el principal? ": {
+      "main": [
+        [
+          {
+            "node": "Gemini: respaldo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Validar solicitud (cero alucinación)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini: respaldo": {
+      "main": [
+        [
+          {
+            "node": "Validar solicitud (cero alucinación)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar solicitud (cero alucinación)": {
+      "main": [
+        [
+          {
+            "node": "¿Crear solicitud?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Crear solicitud?": {
+      "main": [
+        [
+          {
+            "node": "Guardar solicitud",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mensaje al representante",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar solicitud": {
+      "main": [
+        [
+          {
+            "node": "Tutores (Telegram)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tutores (Telegram)": {
+      "main": [
+        [
+          {
+            "node": "Mensajes: representante y tutor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mensajes: representante y tutor": {
+      "main": [
+        [
+          {
+            "node": "Telegram: enviar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mensaje al representante": {
+      "main": [
+        [
+          {
+            "node": "Telegram: enviar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram: enviar": {
+      "main": [
+        [
+          {
+            "node": "Resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST /webhook/ventanilla/decision": {
+      "main": [
+        [
+          {
+            "node": "Leer decisión",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer decisión": {
+      "main": [
+        [
+          {
+            "node": "Solicitud + tutor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Solicitud + tutor": {
+      "main": [
+        [
+          {
+            "node": "Validar decisión",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar decisión": {
+      "main": [
+        [
+          {
+            "node": "¿Decisión válida?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Decisión válida?": {
+      "main": [
+        [
+          {
+            "node": "¿Aprobar?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Aviso al tutor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aviso al tutor": {
+      "main": [
+        [
+          {
+            "node": "Telegram: avisos de la decisión",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Aprobar?": {
+      "main": [
+        [
+          {
+            "node": "Una falta por item",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Actualizar solicitud",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Una falta por item": {
+      "main": [
+        [
+          {
+            "node": "Moodle: marcar falta como justificada (E)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Moodle: marcar falta como justificada (E)": {
+      "main": [
+        [
+          {
+            "node": "¿Moodle OK?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Moodle OK?": {
+      "main": [
+        [
+          {
+            "node": "Actualizar solicitud",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Actualizar solicitud": {
+      "main": [
+        [
+          {
+            "node": "Notificar a todos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notificar a todos": {
+      "main": [
+        [
+          {
+            "node": "Telegram: avisos de la decisión",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram: avisos de la decisión": {
+      "main": [
+        [
+          {
+            "node": "Re-evaluar riesgo (03)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Re-evaluar riesgo (03)": {
+      "main": [
+        [
+          {
+            "node": "Resultado de la decisión",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "id": "pulse08wf0000000"
+}

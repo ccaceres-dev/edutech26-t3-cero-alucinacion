@@ -1,0 +1,16 @@
+[
+  {
+    "id": "pulsePostgres01",
+    "name": "Pulse Postgres",
+    "type": "postgres",
+    "data": {
+      "host": "postgres",
+      "port": 5432,
+      "database": "pulse",
+      "user": "pulse",
+      "password": "pulse",
+      "ssl": "disable",
+      "allowUnauthorizedCerts": false
+    }
+  }
+]

@@ -1,0 +1,375 @@
+{
+  "name": "03 · Motor de riesgo → alerta al DECE",
+  "nodes": [
+    {
+      "id": "n12",
+      "name": "POST /webhook/riesgo",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "riesgo",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "eight-pulse-riesgo"
+    },
+    {
+      "id": "n13",
+      "name": "Historial del alumno",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n  COALESCE((SELECT json_agg(c ORDER BY c.fecha) FROM (\n      SELECT fecha::text, animo, energia, riesgo, transcripcion, nombre\n      FROM checkins WHERE moodle_userid = $1 AND fecha > CURRENT_DATE - 21) c), '[]'::json) AS historial,\n  COALESCE((SELECT json_agg(DISTINCT nivel) FROM alertas\n      WHERE moodle_userid = $1 AND creado::date = CURRENT_DATE), '[]'::json) AS alertas_hoy",
+        "options": {
+          "queryReplacement": "={{ [Number($json.body.moodle_userid)] }}"
+        }
+      },
+      "position": [
+        240,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      }
+    },
+    {
+      "id": "n14",
+      "name": "Moodle: asistencia (conector)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "={{ 'http://localhost:5678/webhook/asistencia?curso=' + encodeURIComponent($('POST /webhook/riesgo').first().json.body.curso || '9A-2026') }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "position": [
+        480,
+        0
+      ],
+      "continueOnFail": true
+    },
+    {
+      "id": "n15",
+      "name": "Reglas de riesgo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const body = $('POST /webhook/riesgo').first().json.body;\nconst id = Number(body.moodle_userid);\nconst { historial = [], alertas_hoy = [] } = $('Historial del alumno').first().json;\nconst asis = ($json.alumnos || []).find(a => Number(a.alumno) === id) || null;\nconst nombre = body.nombre || asis?.nombre || historial.at(-1)?.nombre || ('Alumno ' + id);\n\nconst hoy = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10); // hora de Quito\nconst ultimo = historial.at(-1);\nconst animos = historial.map(h => h.animo);\nconst prom = xs => xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null;\n\nconst alertas = [];\nconst add = (nivel, motivo, pregunta) => { if (!alertas_hoy.includes(nivel)) alertas.push({ nivel, motivo, pregunta }); };\n\n// 🔴 Palabras de riesgo en el check-in de hoy: inmediata\nif (ultimo && ultimo.fecha === hoy && ultimo.riesgo !== 'ninguno') {\n  add('rojo',\n    'En su check-in de hoy mencionó algo que requiere atención inmediata: \"' + (ultimo.transcripcion || '').slice(0, 160) + '\"',\n    'Hola, ¿tienes unos minutos para conversar? Quería saber cómo estás de verdad.');\n}\n\n// 🟠 3 check-ins seguidos con ánimo bajo (≤ 2), o caída brusca frente a su propio promedio\nconst ult3 = animos.slice(-3);\nconst previos = animos.slice(0, -1);\nif (ult3.length === 3 && ult3.every(a => a <= 2)) {\n  add('naranja', 'Tres check-ins seguidos con ánimo bajo (' + ult3.join(', ') + ' de 5).',\n    'He notado que estos días has estado más bajoneado/a. ¿Pasó algo que quieras contarme?');\n} else if (ultimo && ultimo.fecha === hoy && previos.length >= 3 && ultimo.animo <= prom(previos) - 2) {\n  add('naranja', 'Caída brusca de ánimo hoy (' + ultimo.animo + ' de 5; su promedio es ' + prom(previos).toFixed(1) + ').',\n    '¿Cómo te fue ayer y esta mañana? Te noto distinto/a hoy.');\n}\n\n// 🟡 Señal cruzada: ánimo a la baja + faltas sin justificar en Moodle\nconst tendencia = animos.length >= 4 && prom(animos.slice(-3)) <= prom(animos.slice(0, -3)) - 1;\nif (asis && asis.faltasSeguidas >= 2 && (tendencia || ult3.some(a => a <= 2))) {\n  add('amarillo', 'Su ánimo venía bajando (' + animos.slice(-4).join(' → ') + ') y ahora lleva ' + asis.faltasSeguidas + ' faltas seguidas sin justificar en Moodle.',\n    'Llamar al representante para saber cómo está y si necesita apoyo para volver.');\n} else if (asis && asis.faltasSeguidas >= 3) {\n  add('amarillo', 'Lleva ' + asis.faltasSeguidas + ' faltas seguidas sin justificar en Moodle.',\n    'Contactar al tutor y al representante para conocer el motivo de las ausencias.');\n}\n\nreturn [{ json: {\n  moodle_userid: id, nombre, alertas,\n  contexto: { checkins: historial.length, animos: animos.slice(-7), asistencia: asis },\n} }];"
+      },
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "id": "n16",
+      "name": "¿Hay alertas nuevas?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.alertas.length > 0 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "id": "n17",
+      "name": "Guardar alertas",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO alertas (moodle_userid, nombre, nivel, motivo, pregunta)\nSELECT $1, $2, a.nivel, a.motivo, a.pregunta\nFROM json_to_recordset($3::json) AS a(nivel text, motivo text, pregunta text)\nRETURNING id, nivel",
+        "options": {
+          "queryReplacement": "={{ [$json.moodle_userid, $json.nombre, JSON.stringify($json.alertas)] }}"
+        }
+      },
+      "position": [
+        1200,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      }
+    },
+    {
+      "id": "n18",
+      "name": "Armar mensaje al DECE",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const r = $('Reglas de riesgo').first().json;\nconst icono = { rojo: '🔴', naranja: '🟠', amarillo: '🟡' };\nconst lineas = r.alertas.map(a => icono[a.nivel] + ' ' + a.motivo + '\\n💬 Sugerencia: ' + a.pregunta);\nconst texto = '*Eight Pulse · Alerta para DECE*\\n' + r.nombre + '\\n\\n' + lineas.join('\\n\\n') +\n  '\\n\\nEsta alerta no es un diagnóstico. Revisa el panel: http://localhost:5679/webhook/panel/dece';\nreturn [{ json: { texto, enviar: Boolean($env.EVOLUTION_URL && $env.DECE_PHONE) } }];"
+      },
+      "position": [
+        1440,
+        0
+      ]
+    },
+    {
+      "id": "n21",
+      "name": "Telegram al DECE (flujo 07)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/telegram/dece",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ texto: $json.texto }) }}",
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "position": [
+        1680,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n19",
+      "name": "¿WhatsApp configurado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $('Armar mensaje al DECE').first().json.enviar }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        1920,
+        0
+      ]
+    },
+    {
+      "id": "n20",
+      "name": "WhatsApp al DECE (Evolution)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.EVOLUTION_URL + '/message/sendText/' + ($env.EVOLUTION_INSTANCE || 'recorrido') }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.EVOLUTION_APIKEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ number: $env.DECE_PHONE, text: $('Armar mensaje al DECE').first().json.texto }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "position": [
+        2160,
+        0
+      ],
+      "continueOnFail": true
+    },
+    {
+      "id": "n22",
+      "name": "Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Reglas de riesgo').first().json) }}",
+        "options": {}
+      },
+      "position": [
+        2400,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "POST /webhook/riesgo": {
+      "main": [
+        [
+          {
+            "node": "Historial del alumno",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Historial del alumno": {
+      "main": [
+        [
+          {
+            "node": "Moodle: asistencia (conector)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Moodle: asistencia (conector)": {
+      "main": [
+        [
+          {
+            "node": "Reglas de riesgo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reglas de riesgo": {
+      "main": [
+        [
+          {
+            "node": "¿Hay alertas nuevas?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Hay alertas nuevas?": {
+      "main": [
+        [
+          {
+            "node": "Guardar alertas",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar alertas": {
+      "main": [
+        [
+          {
+            "node": "Armar mensaje al DECE",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar mensaje al DECE": {
+      "main": [
+        [
+          {
+            "node": "Telegram al DECE (flujo 07)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram al DECE (flujo 07)": {
+      "main": [
+        [
+          {
+            "node": "¿WhatsApp configurado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿WhatsApp configurado?": {
+      "main": [
+        [
+          {
+            "node": "WhatsApp al DECE (Evolution)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WhatsApp al DECE (Evolution)": {
+      "main": [
+        [
+          {
+            "node": "Responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "id": "pulse03wf0000000"
+}

@@ -1,0 +1,9 @@
+{
+  "name": "eight-pulse",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "seed": "node tools/seed-moodle.js"
+  },
+  "engines": { "node": ">=24" }
+}

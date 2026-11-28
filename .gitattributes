@@ -1,0 +1,7 @@
+# Scripts y archivos que corren dentro de Linux/Docker: siempre LF
+*.sh   text eol=lf
+*.sql  text eol=lf
+*.php  text eol=lf
+*.js   text eol=lf
+*.json text eol=lf
+*.yml  text eol=lf

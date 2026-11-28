@@ -16,8 +16,11 @@ Usamos herramientas y servicios de terceros que no son obra del equipo:
 |---|---|---|
 | [n8n](https://n8n.io) | Orquestación de workflows | Sustainable Use License |
 | Telegram Bot API | Canal de conversación y botones de aprobación | Términos de Telegram |
-| OpenAI API (GPT-4o mini) | Clasificación y extracción de datos | Términos de OpenAI |
-| Google Sheets / Supabase | Almacenamiento de datos sintéticos | Términos de cada proveedor |
+| Google Gemini API | Extracción de solicitudes y análisis de voz | Términos de Google |
+| [Moodle 5.3](https://moodle.org) (imagen Docker `erseco/alpine-moodle`) | Sistema académico: alumnos, cursos, asistencia | GPLv3 |
+| [Plugin Attendance](https://github.com/danmarsden/moodle-mod_attendance) | Registro de asistencia y su API | GPLv3 (se aplica un parche de una línea, documentado en `setup.sh`) |
+| PostgreSQL 17 | Base de datos de Moodle y tablas propias | PostgreSQL License |
+| OpenAI API / Google Sheets | Usados solo en la versión 1 (`n8n/`), reemplazados en la v2 | Términos de cada proveedor |
 
 ## Ideas previas
 

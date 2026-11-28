@@ -7,8 +7,8 @@ Distinguimos dos usos: la **IA dentro del producto** (lo que el usuario final ve
 
 | Dónde | Modelo | Para qué | Salvaguardas |
 |---|---|---|---|
-| Nodo "Clasificar y extraer" (n8n) | OpenAI GPT-4o mini (`gpt-4o-mini`) vía Chat Completions API | Clasificar la intención del mensaje (justificación, certificado, pensión, otro) | Salida JSON con esquema estricto (`response_format: json_schema`, `strict: true`) y `temperature: 0`; si falla la validación, se pide aclarar al usuario |
-| Mismo nodo, con foto adjunta | GPT-4o mini (visión) | Extraer estudiante, fechas y motivo de un certificado médico | El tutor ve los datos extraídos y **aprueba o rechaza manualmente** |
+| Flujo 08 Ventanilla, nodo "Gemini: extraer datos" | Google Gemini (`gemini-3.5-flash-lite`, respaldo `gemini-3.6-flash`) vía API REST | Clasificar el mensaje del representante (justificación, certificado, pensión, otro) y extraer estudiante, fechas y motivo del texto **y de la foto del certificado** | Salida JSON con esquema (`responseSchema`), `temperature: 0`; se valida contra Moodle (¿es su hijo? ¿hay faltas esos días?); si falta un dato, el bot pregunta; **la tutora aprueba o rechaza manualmente** |
+| Flujo 02 Check-in de voz | Google Gemini (audio) | Transcribir la nota de voz, estimar nivel de inglés (CEFR), dar un consejo, estimar ánimo y detectar frases de riesgo | JSON con esquema; **red de seguridad** de palabras clave que escala aunque la IA no lo marque; la IA **no diagnostica**: alerta a una persona del DECE; el audio no se guarda |
 
 **Principios:**
 - **Humano en el circuito:** la IA nunca aprueba una justificación; solo la prepara.
@@ -22,7 +22,7 @@ Distinguimos dos usos: la **IA dentro del producto** (lo que el usuario final ve
 
 | Herramienta | Uso | Revisión humana |
 |---|---|---|
-| Claude Code (Anthropic) | Borrador de la documentación del repositorio (README, docs, este archivo), workflow n8n inicial y datos sintéticos | El equipo revisó y ajustó todo el contenido |
+| Claude Code (Anthropic) | Borrador de la documentación (README, docs, este archivo), workflow n8n inicial (v1), y en la v2: generador de los 8 flujos, scripts de instalación de Moodle y datos sintéticos | El equipo revisó, probó de punta a punta y ajustó todo el contenido |
 | _[completar: otras herramientas, p. ej. ChatGPT, Copilot, generadores de imágenes]_ | _[para qué]_ | _[cómo se revisó]_ |
 
 ## 3. Limitaciones conocidas

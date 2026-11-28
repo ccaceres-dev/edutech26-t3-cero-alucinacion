@@ -1,0 +1,971 @@
+{
+  "name": "07 · Bot de Telegram (representante, tutor, alumno, DECE)",
+  "nodes": [
+    {
+      "id": "n45",
+      "name": "Cada 3 segundos",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "seconds",
+              "secondsInterval": 3
+            }
+          ]
+        }
+      },
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "n46",
+      "name": "¿Bot configurado? + offset",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "if (!$env.TELEGRAM_BOT_TOKEN) return [];          // sin token, no hace nada\nconst s = $getWorkflowStaticData('global');\nreturn [{ json: { offset: s.offset || 0 } }];"
+      },
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "id": "n47",
+      "name": "Telegram: mensajes nuevos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/getUpdates?timeout=0&offset=' + $json.offset }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "id": "n48",
+      "name": "Guardar offset + separar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const res = $json.result || [];\nif (res.length) $getWorkflowStaticData('global').offset = res[res.length - 1].update_id + 1;\nreturn res.map(u => ({ json: u }));"
+      },
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "id": "n49",
+      "name": "Procesar update",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/telegram",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "position": [
+        960,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n50",
+      "name": "POST /webhook/telegram",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "telegram",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "position": [
+        0,
+        180
+      ],
+      "webhookId": "eight-pulse-telegram"
+    },
+    {
+      "id": "n51",
+      "name": "Leer mensaje",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const u = $json.body || {};\nif (u.callback_query) {                     // botón Aprobar / Rechazar\n  const c = u.callback_query;\n  return [{ json: { chat_id: c.from.id, quien: [c.from.first_name, c.from.last_name].filter(Boolean).join(' '),\n    callback: true, texto: '', voz: null, foto: null } }];\n}\nconst m = u.message;\nif (!m) return [];\nconst doc = m.document && /^(image\\/|application\\/pdf)/.test(m.document.mime_type || '') ? m.document.file_id : null;\nreturn [{ json: {\n  chat_id: m.chat.id,\n  quien: [m.from?.first_name, m.from?.last_name].filter(Boolean).join(' '),\n  callback: false,\n  texto: (m.text || m.caption || '').trim(),\n  voz: m.voice?.file_id || m.audio?.file_id || null,\n  mime: (m.voice?.mime_type || m.audio?.mime_type || 'audio/ogg').split(';')[0],\n  foto: m.photo ? m.photo[m.photo.length - 1].file_id : doc,\n} }];"
+      },
+      "position": [
+        240,
+        180
+      ]
+    },
+    {
+      "id": "n52",
+      "name": "¿Quién es? (vínculo)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT moodle_userid, nombre, rol, usuario FROM telegram_vinculos WHERE chat_id = $1",
+        "options": {
+          "queryReplacement": "={{ [$json.chat_id] }}"
+        }
+      },
+      "position": [
+        480,
+        180
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "n53",
+      "name": "Decidir",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const m = $('Leer mensaje').first().json;\nconst v = $json.rol ? $json : null;\nconst t = m.texto;\nconst base = { chat_id: m.chat_id, quien: m.quien, moodle_userid: v?.moodle_userid, nombre: v?.nombre, rol: v?.rol, usuario: v?.usuario };\nconst r = (accion, extra = {}) => [{ json: { ...base, accion, ...extra } }];\nconst primer = s => String(s || '').split(' ')[0];\n\nif (m.callback) return r('decision');\nif (/^\\/dece\\b/i.test(t)) return r('dece');\n\n// \"/start rep07\", \"/soy tutor9a\" o, si aún no está vinculado, solo \"est01\"\nconst u = t.match(/^\\/(?:start|soy)\\s+(\\S+)/i)?.[1] || (!v && /^[a-z0-9._-]{3,30}$/i.test(t) ? t : null);\nif (u) return r('vincular', { usuario: u.toLowerCase() });\n\nif (!v) return r('responder', { respuesta:\n  '👋 ¡Hola! Soy la Ventanilla Única de Eight Academy.\\n\\nPara empezar, escríbeme tu usuario:\\n• Representante: rep + número (ej. rep07)\\n• Tutor/a: tu usuario de Moodle\\n• Estudiante: tu usuario de Moodle (ej. est01)' });\n\nif (v.rol === 'representante') {\n  if ((t && !t.startsWith('/')) || m.foto) return r('ventanilla', { texto: t, foto: m.foto });\n  return r('responder', { respuesta: '👋 Hola, ' + primer(v.nombre) + '.\\nPara justificar una falta, cuéntame qué pasó. Por ejemplo:\\n\"Mateo faltó el miércoles y jueves por gripe\"\\n\\nSi tienes certificado médico, envíame la foto con el mensaje.' });\n}\nif (v.rol === 'alumno') {\n  if (m.voz) return r('voz', { file_id: m.voz, mime: m.mime });\n  if (t && !t.startsWith('/')) return r('texto', { texto: t });\n  return r('responder', { respuesta: '☀️ Good morning, ' + primer(v.nombre) + '!\\nSend me a voice note: How are you feeling today, and why?\\n(Puedes responder en español.)' });\n}\nif (v.rol === 'tutor') return r('responder', { respuesta: '👩‍🏫 Aquí te llegarán las justificaciones de tu curso con los botones Aprobar / Rechazar.\\nPanel: http://localhost:5679/webhook/panel/secretaria' });\nreturn r('responder', { respuesta: '🧭 Aquí recibirás las alertas de bienestar del DECE.\\nPanel: http://localhost:5679/webhook/panel/dece' });"
+      },
+      "position": [
+        720,
+        180
+      ]
+    },
+    {
+      "id": "n54",
+      "name": "¿Qué hacer?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 6,
+        "output": "={{ ({ dece: 0, vincular: 1, voz: 2, texto: 2, ventanilla: 3, decision: 4 })[$json.accion] ?? 5 }}",
+        "options": {}
+      },
+      "position": [
+        960,
+        180
+      ]
+    },
+    {
+      "id": "n55",
+      "name": "Registrar chat del DECE",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO telegram_dece (chat_id, nombre) VALUES ($1, $2)\nON CONFLICT (chat_id) DO UPDATE SET nombre = EXCLUDED.nombre\nRETURNING chat_id",
+        "options": {
+          "queryReplacement": "={{ [$json.chat_id, $json.quien] }}"
+        }
+      },
+      "position": [
+        1200,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      }
+    },
+    {
+      "id": "n56",
+      "name": "Mensaje DECE registrado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "return [{ json: { chat_id: $('Decidir').first().json.chat_id,\n  respuesta: '✅ Este chat recibirá las alertas del DECE.' } }];"
+      },
+      "position": [
+        1440,
+        0
+      ]
+    },
+    {
+      "id": "n57",
+      "name": "¿Es representante?",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT usuario, nombre, moodle_userid FROM representantes WHERE usuario = $1",
+        "options": {
+          "queryReplacement": "={{ [$json.usuario] }}"
+        }
+      },
+      "position": [
+        1200,
+        180
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "n58",
+      "name": "Moodle: curso",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "={{ $env.MOODLE_URL + '/webservice/rest/server.php' }}",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "wstoken",
+              "value": "={{ $env.MOODLE_TOKEN }}"
+            },
+            {
+              "name": "wsfunction",
+              "value": "core_course_get_courses_by_field"
+            },
+            {
+              "name": "moodlewsrestformat",
+              "value": "json"
+            },
+            {
+              "name": "field",
+              "value": "shortname"
+            },
+            {
+              "name": "value",
+              "value": "9A-2026"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "position": [
+        1440,
+        180
+      ]
+    },
+    {
+      "id": "n59",
+      "name": "Moodle: usuarios del curso",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "={{ $env.MOODLE_URL + '/webservice/rest/server.php' }}",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "wstoken",
+              "value": "={{ $env.MOODLE_TOKEN }}"
+            },
+            {
+              "name": "wsfunction",
+              "value": "core_enrol_get_enrolled_users"
+            },
+            {
+              "name": "moodlewsrestformat",
+              "value": "json"
+            },
+            {
+              "name": "courseid",
+              "value": "={{ $json.courses[0].id }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "position": [
+        1680,
+        0
+      ]
+    },
+    {
+      "id": "n60",
+      "name": "Resultado del vínculo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const d = $('Decidir').first().json;\nconst reps = $('¿Es representante?').all().map(i => i.json).filter(x => x.usuario);\nconst users = $input.all().map(i => i.json).filter(x => x && x.id);\nif (reps.length) {\n  const hijos = reps.map(x => users.find(u => u.id === Number(x.moodle_userid))?.firstname).filter(Boolean);\n  return [{ json: { chat_id: d.chat_id, rol: 'representante', usuario: d.usuario, moodle_userid: 0, nombre: reps[0].nombre,\n    respuesta: '✅ ¡Listo, ' + reps[0].nombre.split(' ')[0] + '! Quedaste registrado/a como representante de ' + hijos.join(' y ') + '.\\n\\n' +\n      'Cuando tu hijo/a falte, escríbeme qué pasó (ej. \"faltó ayer por gripe\") y, si tienes, la foto del certificado. ' +\n      'Yo preparo la solicitud y la tutora la aprueba desde aquí. Te aviso cuando quede registrada en el sistema del colegio.' } }];\n}\nconst u = users.find(x => x.username === d.usuario);\nif (!u) return [{ json: { chat_id: d.chat_id, rol: '', usuario: d.usuario, moodle_userid: 0, nombre: null,\n  respuesta: '🤔 No encontré el usuario \"' + d.usuario + '\". Revísalo y escríbelo otra vez.' } }];\nconst roles = (u.roles || []).map(x => x.shortname);\nconst rol = roles.includes('student') ? 'alumno' : roles.includes('editingteacher') ? 'tutor' : 'dece';\nconst nombre = u.fullname || (u.firstname + ' ' + u.lastname);\nconst textos = {\n  alumno: '✅ ¡Listo, ' + u.firstname + '!\\n\\n☀️ Cada mañana mándame una nota de voz de 30 segundos:\\nHow are you feeling today, and why?\\n\\nTe devuelvo un consejo de inglés a tu nivel. Tu audio no se guarda.',\n  tutor: '✅ ¡Listo, ' + u.firstname + '! Quedaste registrado/a como tutor/a.\\nAquí te llegarán las justificaciones de tus estudiantes con los botones Aprobar / Rechazar. Al aprobar, Moodle se actualiza solo.',\n  dece: '✅ ¡Listo, ' + u.firstname + '! Quedaste registrado/a en el DECE.\\nAquí recibirás las alertas de bienestar. La IA no diagnostica: tú decides.',\n};\nreturn [{ json: { chat_id: d.chat_id, rol, usuario: d.usuario, moodle_userid: u.id, nombre, respuesta: textos[rol] } }];"
+      },
+      "position": [
+        1920,
+        0
+      ]
+    },
+    {
+      "id": "n61",
+      "name": "Guardar vínculo",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH v AS (\n  INSERT INTO telegram_vinculos (chat_id, moodle_userid, nombre, rol, usuario)\n  SELECT $1::bigint, NULLIF($2::int, 0), $3, $4, $5 WHERE $4 <> ''\n  ON CONFLICT (chat_id) DO UPDATE SET moodle_userid = EXCLUDED.moodle_userid, nombre = EXCLUDED.nombre,\n    rol = EXCLUDED.rol, usuario = EXCLUDED.usuario\n  RETURNING chat_id\n)\nINSERT INTO telegram_dece (chat_id, nombre) SELECT $1::bigint, $3 WHERE $4 = 'dece'\nON CONFLICT (chat_id) DO NOTHING",
+        "options": {
+          "queryReplacement": "={{ [$json.chat_id, $json.moodle_userid, $json.nombre, $json.rol, $json.usuario] }}"
+        }
+      },
+      "position": [
+        2160,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "n62",
+      "name": "Respuesta del vínculo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "return [{ json: $('Resultado del vínculo').first().json }];"
+      },
+      "position": [
+        2400,
+        0
+      ]
+    },
+    {
+      "id": "n63",
+      "name": "¿Nota de voz?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.accion === 'voz' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        1200,
+        360
+      ]
+    },
+    {
+      "id": "n64",
+      "name": "Telegram: ubicar audio",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/getFile?file_id=' + $json.file_id }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "position": [
+        1440,
+        360
+      ]
+    },
+    {
+      "id": "n65",
+      "name": "Telegram: descargar audio",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "={{ 'https://api.telegram.org/file/bot' + $env.TELEGRAM_BOT_TOKEN + '/' + $json.result.file_path }}",
+        "options": {
+          "timeout": 20000,
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "position": [
+        1680,
+        180
+      ]
+    },
+    {
+      "id": "n66",
+      "name": "Audio a base64 (no se guarda)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const d = $('Decidir').first().json;\nconst buf = await this.helpers.getBinaryDataBuffer(0, 'data');\nreturn [{ json: { chat_id: d.chat_id, moodle_userid: d.moodle_userid, nombre: d.nombre,\n  audio_base64: buf.toString('base64'), mime: d.mime } }];"
+      },
+      "position": [
+        1920,
+        180
+      ]
+    },
+    {
+      "id": "n67",
+      "name": "Check-in (flujo 02)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/checkin",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ moodle_userid: $json.moodle_userid, nombre: $json.nombre, audio_base64: $json.audio_base64, mime: $json.mime, texto: $json.texto }) }}",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "position": [
+        2160,
+        180
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n68",
+      "name": "Feedback de inglés",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const d = $('Decidir').first().json;\nconst r = $json;\nconst respuesta = r.ok\n  ? '🗣️ You said:\\n\"' + (r.transcripcion || '') + '\"\\n\\n💡 ' + (r.consejo || '') + '\\n\\n📈 Nivel estimado: ' + r.nivel_cefr + '\\n' + r.mensaje\n  : '😕 No pude analizar tu audio. Intenta otra vez en un momento.';\nreturn [{ json: { chat_id: d.chat_id, respuesta } }];"
+      },
+      "position": [
+        2400,
+        180
+      ]
+    },
+    {
+      "id": "n69",
+      "name": "Ventanilla: nueva solicitud (08)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/ventanilla",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $json.chat_id, usuario: $json.usuario, nombre: $json.nombre, texto: $json.texto, foto: $json.foto }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "position": [
+        1200,
+        540
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n70",
+      "name": "Ventanilla: decisión del tutor (08)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/ventanilla/decision",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('POST /webhook/telegram').first().json.body) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "position": [
+        1200,
+        720
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n71",
+      "name": "Armar mensaje",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "return $input.all().map(i => ({ json: { metodo: 'sendMessage',\n  payload: { chat_id: i.json.chat_id, text: String(i.json.respuesta || '') } } }));"
+      },
+      "position": [
+        2640,
+        0
+      ]
+    },
+    {
+      "id": "n72",
+      "name": "Telegram: responder",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/' + $json.metodo }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "position": [
+        2880,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n73",
+      "name": "POST /webhook/telegram/dece",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "telegram/dece",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "position": [
+        0,
+        360
+      ],
+      "webhookId": "eight-pulse-telegram-dece"
+    },
+    {
+      "id": "n74",
+      "name": "Chats del DECE",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT chat_id FROM telegram_dece",
+        "options": {}
+      },
+      "position": [
+        240,
+        360
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      }
+    },
+    {
+      "id": "n75",
+      "name": "Alerta para cada chat",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "if (!$env.TELEGRAM_BOT_TOKEN) return [];\nconst texto = String($('POST /webhook/telegram/dece').first().json.body?.texto || '').replace(/\\*/g, '');\nreturn $input.all().filter(i => i.json.chat_id).map(i => ({ json: { metodo: 'sendMessage', payload: { chat_id: i.json.chat_id, text: texto } } }));"
+      },
+      "position": [
+        480,
+        360
+      ]
+    },
+    {
+      "id": "n76",
+      "name": "Telegram: alerta al DECE",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/' + $json.metodo }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "position": [
+        720,
+        360
+      ],
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Cada 3 segundos": {
+      "main": [
+        [
+          {
+            "node": "¿Bot configurado? + offset",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Bot configurado? + offset": {
+      "main": [
+        [
+          {
+            "node": "Telegram: mensajes nuevos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram: mensajes nuevos": {
+      "main": [
+        [
+          {
+            "node": "Guardar offset + separar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar offset + separar": {
+      "main": [
+        [
+          {
+            "node": "Procesar update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST /webhook/telegram": {
+      "main": [
+        [
+          {
+            "node": "Leer mensaje",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer mensaje": {
+      "main": [
+        [
+          {
+            "node": "¿Quién es? (vínculo)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Quién es? (vínculo)": {
+      "main": [
+        [
+          {
+            "node": "Decidir",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decidir": {
+      "main": [
+        [
+          {
+            "node": "¿Qué hacer?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Qué hacer?": {
+      "main": [
+        [
+          {
+            "node": "Registrar chat del DECE",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "¿Es representante?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "¿Nota de voz?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ventanilla: nueva solicitud (08)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ventanilla: decisión del tutor (08)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Armar mensaje",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar chat del DECE": {
+      "main": [
+        [
+          {
+            "node": "Mensaje DECE registrado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mensaje DECE registrado": {
+      "main": [
+        [
+          {
+            "node": "Armar mensaje",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Es representante?": {
+      "main": [
+        [
+          {
+            "node": "Moodle: curso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Moodle: curso": {
+      "main": [
+        [
+          {
+            "node": "Moodle: usuarios del curso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Moodle: usuarios del curso": {
+      "main": [
+        [
+          {
+            "node": "Resultado del vínculo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resultado del vínculo": {
+      "main": [
+        [
+          {
+            "node": "Guardar vínculo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar vínculo": {
+      "main": [
+        [
+          {
+            "node": "Respuesta del vínculo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respuesta del vínculo": {
+      "main": [
+        [
+          {
+            "node": "Armar mensaje",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Nota de voz?": {
+      "main": [
+        [
+          {
+            "node": "Telegram: ubicar audio",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Check-in (flujo 02)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram: ubicar audio": {
+      "main": [
+        [
+          {
+            "node": "Telegram: descargar audio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram: descargar audio": {
+      "main": [
+        [
+          {
+            "node": "Audio a base64 (no se guarda)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audio a base64 (no se guarda)": {
+      "main": [
+        [
+          {
+            "node": "Check-in (flujo 02)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check-in (flujo 02)": {
+      "main": [
+        [
+          {
+            "node": "Feedback de inglés",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Feedback de inglés": {
+      "main": [
+        [
+          {
+            "node": "Armar mensaje",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar mensaje": {
+      "main": [
+        [
+          {
+            "node": "Telegram: responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST /webhook/telegram/dece": {
+      "main": [
+        [
+          {
+            "node": "Chats del DECE",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chats del DECE": {
+      "main": [
+        [
+          {
+            "node": "Alerta para cada chat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alerta para cada chat": {
+      "main": [
+        [
+          {
+            "node": "Telegram: alerta al DECE",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none"
+  },
+  "id": "pulse07wf0000000"
+}

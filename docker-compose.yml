@@ -1,0 +1,90 @@
+# Eight Pulse: todo corre en local con Docker.
+# Moodle (open source, GPLv3) es la fuente oficial de cursos, alumnos y asistencia.
+# n8n orquesta: check-in de voz -> Gemini -> motor de riesgo -> alertas al DECE.
+
+# Nombre fijo: mismos contenedores y volúmenes sin importar el nombre de la carpeta
+name: eight-pulse
+
+services:
+  postgres:
+    image: postgres:17-alpine   # Moodle 5.3 exige PostgreSQL 17+
+    container_name: pulse-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: pulse
+      POSTGRES_PASSWORD: pulse
+      POSTGRES_DB: moodle
+      TZ: America/Guayaquil
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+
+  moodle:
+    image: erseco/alpine-moodle:5.3
+    container_name: pulse-moodle
+    restart: unless-stopped
+    environment:
+      SITE_URL: http://localhost:8081
+      # El puerto externo (8081) no coincide con el interno (8080) y n8n entra por http://moodle:8080:
+      # sin esto Moodle redirige en bucle hacia SITE_URL.
+      REVERSEPROXY: "true"
+      MOODLE_SITENAME: Eight_Academy_Demo   # sin espacios: el instalador de la imagen no los acepta
+      MOODLE_LANGUAGE: en
+      DB_TYPE: pgsql
+      DB_HOST: postgres
+      DB_NAME: moodle
+      DB_USER: pulse
+      DB_PASS: pulse
+      MOODLE_USERNAME: admin
+      MOODLE_PASSWORD: Pulse-Demo-2026!
+      MOODLE_EMAIL: admin@ejemplo.invalid
+      EXTRA_PLUGIN_PATHS: public/mod/attendance mod/attendance
+      memory_limit: 512M
+      TZ: America/Guayaquil
+    ports:
+      - "8081:8080"
+    volumes:
+      - moodledata:/var/www/moodledata
+      - moodlehtml:/var/www/html
+    depends_on:
+      - postgres
+
+  n8n:
+    image: docker.n8n.io/n8nio/n8n
+    container_name: pulse-n8n
+    restart: unless-stopped
+    environment:
+      GENERIC_TIMEZONE: America/Guayaquil
+      TZ: America/Guayaquil
+      N8N_SECURE_COOKIE: "false"
+      # Moodle visto desde dentro de la red de Docker
+      MOODLE_URL: http://moodle:8080
+      MOODLE_TOKEN: ${MOODLE_TOKEN:-}
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      # Las paginas de los webhooks (app 06) necesitan origen propio para usar el microfono
+      N8N_INSECURE_DISABLE_WEBHOOK_IFRAME_SANDBOX: "true"
+      # IA (Google AI Studio). Poner GEMINI_API_KEY en .env
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      GEMINI_MODEL_RESPALDO: ${GEMINI_MODEL_RESPALDO:-gemini-3.6-flash}
+      # WhatsApp al DECE (opcional). Si se dejan vacías, la alerta solo queda en el panel.
+      # Para usar el Evolution API del proyecto anterior: http://host.docker.internal:8080
+      EVOLUTION_URL: ${EVOLUTION_URL:-}
+      EVOLUTION_APIKEY: ${EVOLUTION_APIKEY:-}
+      EVOLUTION_INSTANCE: ${EVOLUTION_INSTANCE:-recorrido}
+      DECE_PHONE: ${DECE_PHONE:-}
+      # Telegram (opcional): token del bot creado con @BotFather. Poner TELEGRAM_BOT_TOKEN en .env
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+    ports:
+      - "5679:5678"
+    volumes:
+      - n8ndata:/home/node/.n8n
+    depends_on:
+      - postgres
+      - moodle
+
+volumes:
+  pgdata:
+  moodledata:
+  moodlehtml:
+  n8ndata:

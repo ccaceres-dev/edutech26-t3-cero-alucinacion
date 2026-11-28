@@ -1,0 +1,223 @@
+{
+  "name": "01 · Conector Moodle → asistencia normalizada",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "asistencia",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "a1",
+      "name": "GET /webhook/asistencia?curso=9A-2026",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "eight-pulse-asistencia"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MOODLE_URL }}/webservice/rest/server.php",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "wstoken",
+              "value": "={{ $env.MOODLE_TOKEN }}"
+            },
+            {
+              "name": "wsfunction",
+              "value": "core_course_get_courses_by_field"
+            },
+            {
+              "name": "moodlewsrestformat",
+              "value": "json"
+            },
+            {
+              "name": "field",
+              "value": "shortname"
+            },
+            {
+              "name": "value",
+              "value": "={{ $json.query.curso || '9A-2026' }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a2",
+      "name": "Moodle: curso",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MOODLE_URL }}/webservice/rest/server.php",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "wstoken",
+              "value": "={{ $env.MOODLE_TOKEN }}"
+            },
+            {
+              "name": "wsfunction",
+              "value": "core_course_get_contents"
+            },
+            {
+              "name": "moodlewsrestformat",
+              "value": "json"
+            },
+            {
+              "name": "courseid",
+              "value": "={{ $json.courses[0].id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a3",
+      "name": "Moodle: actividades del curso",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Busca la actividad de asistencia del curso\n// n8n separa las listas en items: cada sección del curso llega como un item\nconst lista = $input.all().map(i => i.json);\nconst mod = lista.flatMap(s => (s && s.modules) || []).find(m => m.modname === 'attendance');\nif (!mod) throw new Error('El curso no tiene actividad de asistencia');\nreturn [{ json: { attendanceid: mod.instance } }];"
+      },
+      "id": "a4",
+      "name": "Encontrar asistencia",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.MOODLE_URL }}/webservice/rest/server.php",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "wstoken",
+              "value": "={{ $env.MOODLE_TOKEN }}"
+            },
+            {
+              "name": "wsfunction",
+              "value": "mod_attendance_get_sessions"
+            },
+            {
+              "name": "moodlewsrestformat",
+              "value": "json"
+            },
+            {
+              "name": "attendanceid",
+              "value": "={{ $json.attendanceid }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a5",
+      "name": "Moodle: sesiones + estados",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Formato común del conector: { alumno, nombre, fecha, estado }\n// El motor de riesgo solo conoce este formato: cambiar Moodle por Runachay = cambiar este flujo.\n// Cada sesión de asistencia llega como un item\nconst sesiones = $input.all().map(i => i.json).filter(s => s && s.attendance_log);\nconst MAPA = { P: 'presente', A: 'falta', L: 'atraso', E: 'justificada' };\nconst filas = [];\nfor (const s of sesiones) {\n  const estados = Object.fromEntries((s.statuses || []).map(x => [String(x.id), x.acronym]));\n  const idJustificada = (s.statuses || []).find(x => x.acronym === 'E')?.id;\n  const nombres = Object.fromEntries((s.users || []).map(u => [u.id, `${u.firstname} ${u.lastname}`]));\n  const fecha = new Date((s.sessdate - 5 * 3600) * 1000).toISOString().slice(0, 10);\n  for (const log of (s.attendance_log || [])) {\n    filas.push({\n      alumno: log.studentid,\n      nombre: nombres[log.studentid] || null,\n      fecha,\n      estado: MAPA[estados[String(log.statusid)]] || 'desconocido',\n      // Para justificar la falta en Moodle (Ventanilla Única)\n      sessionid: s.id, statusset: s.statusset || 0, statusid_justificada: idJustificada\n    });\n  }\n}\n// Resumen por alumno: faltas sin justificar seguidas al final del periodo + detalle de faltas\nconst porAlumno = {};\nfor (const f of filas.sort((a, b) => a.fecha.localeCompare(b.fecha))) {\n  const p = porAlumno[f.alumno] ??= { alumno: f.alumno, nombre: f.nombre, faltas: 0, atrasos: 0, faltasSeguidas: 0, faltasDetalle: [] };\n  if (f.estado === 'falta') {\n    p.faltas++; p.faltasSeguidas++;\n    p.faltasDetalle.push({ fecha: f.fecha, sessionid: f.sessionid, statusset: f.statusset, statusid: f.statusid_justificada });\n  } else { p.faltasSeguidas = 0; }\n  if (f.estado === 'atraso') p.atrasos++;\n}\nreturn [{ json: { registros: filas.length, alumnos: Object.values(porAlumno) } }];"
+      },
+      "id": "a6",
+      "name": "Normalizar (formato común)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "GET /webhook/asistencia?curso=9A-2026": {
+      "main": [
+        [
+          {
+            "node": "Moodle: curso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Moodle: curso": {
+      "main": [
+        [
+          {
+            "node": "Moodle: actividades del curso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Moodle: actividades del curso": {
+      "main": [
+        [
+          {
+            "node": "Encontrar asistencia",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Encontrar asistencia": {
+      "main": [
+        [
+          {
+            "node": "Moodle: sesiones + estados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Moodle: sesiones + estados": {
+      "main": [
+        [
+          {
+            "node": "Normalizar (formato común)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "id": "pulse01wf0000000"
+}
