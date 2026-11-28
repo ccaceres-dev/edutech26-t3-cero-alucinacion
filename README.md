@@ -12,6 +12,22 @@
 
 ---
 
+## 🧭 Para el jurado: dónde está cada cosa
+
+| Qué se evalúa | Dónde verlo |
+|---|---|
+| Problema, usuarios y evidencia | [Problema](#-problema) · [Evidencia](#-evidencia) · [Usuarios](#-usuarios) · [`docs/evidencia.md`](docs/evidencia.md) |
+| Solución funcionando (demo de punta a punta) | [Solución](#-solución) · [`docs/FLUJOS.md`](docs/FLUJOS.md) · guion en [`PENDIENTES.md`](PENDIENTES.md) |
+| Flujos de n8n exportados | [`n8n/`](n8n) (6 flujos) · fuente: [`src/build-workflows.js`](src/build-workflows.js) |
+| Arquitectura e integración con Moodle | [Arquitectura](#️-arquitectura) · [`docs/arquitectura.md`](docs/arquitectura.md) |
+| Impacto y ahorro (estimación transparente) | [Impacto](#-impacto-estimación) |
+| Uso de IA declarado | [`AI_USAGE.md`](AI_USAGE.md) |
+| Trabajo previo y terceros | [`PRIOR_WORK.md`](PRIOR_WORK.md) |
+| Datos sintéticos | [`data/README.md`](data/README.md) · certificados de prueba en [`data/certificados/`](data/certificados) |
+| Privacidad e IA responsable | [Privacidad y cero alucinación](#-privacidad-y-cero-alucinación) |
+| Cómo correrlo | [Cómo correrlo](#-cómo-correrlo) |
+| Pitch | [`docs/pitch/pitch-ventanilla-unica.pdf`](docs/pitch/pitch-ventanilla-unica.pdf) |
+
 ## 🎯 Problema
 
 | Dolor | Quién lo sufre | Consecuencia |
