@@ -7,27 +7,27 @@
 
 ```mermaid
 flowchart LR
-    R[Representante] & T[Tutor/a] & A[Alumno] <-->|un solo bot| TG[Telegram Bot API]
+    R[Representante] & T[Tutor/a] & D[DECE] <-->|un solo bot| TG[Telegram Bot API]
     TG <-->|getUpdates cada 3 s, sin túnel| N07[07 Bot Telegram]
-    N07 --> N08[08 Ventanilla Única]
-    N07 --> N02[02 Check-in de voz]
-    WEB[06 App web de check-in] --> N02
-    N08 <-->|texto + foto → JSON| G[OpenAI gpt-4o-mini]
-    N02 <-->|audio → transcripción → JSON| G
+    M[(Moodle 5.3 + Attendance)] -->|cada minuto| N05[05 Detector de faltas]
+    N05 -->|aviso a la familia| TG
+    N05 --> N03[03 Motor de riesgo: límite / faltas reiteradas]
+    N03 -->|alerta| D
+    N07 -->|foto o PDF| N08[08 Ventanilla Única]
+    N07 -->|texto| N10[10 Consultas de la familia]
+    N10 -->|si es justificación| N08
+    N10 --> N12[12 Notas y tareas] & N11[11 Asistencia por día]
+    N08 <-->|texto + foto/PDF → JSON| G[OpenAI gpt-4o-mini]
+    N10 <-->|clasificar pregunta| G
     N08 --> N01[01 Conector Moodle]
-    N03[03 Motor de riesgo] --> N01
-    N05[05 Barrido L-V 10:00] --> N03
-    N02 --> N03
-    N08 -->|re-evalúa| N03
-    N01 <-->|API REST, servicio eight_pulse| M[(Moodle 5.3 + Attendance)]
+    N01 & N11 & N12 <-->|API REST, servicio eight_pulse| M
     N08 -->|falta A → E| M
-    N03 -->|alerta por Telegram| D[DECE]
-    N08 & N02 & N03 --> PG[(PostgreSQL 17, base pulse)]
-    PG --> N04[04 Paneles: secretaría · DECE · docente]
+    N08 & N03 & N05 --> PG[(PostgreSQL 17, base pulse)]
+    PG --> N04[04 Paneles: secretaría · DECE]
 ```
 
 **Regla de oro:** Moodle es la **fuente oficial** de alumnos, cursos y asistencia. La base
-`pulse` solo guarda lo que Moodle no tiene: solicitudes, check-ins, alertas, vínculos de
+`pulse` solo guarda lo que Moodle no tiene: solicitudes, avisos, alertas, vínculos de
 Telegram y representantes.
 
 ## Flujo principal: justificación de una falta

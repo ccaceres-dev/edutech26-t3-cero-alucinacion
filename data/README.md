@@ -13,13 +13,14 @@ Los datos ya **no** están en CSV: se generan con scripts y se cargan en Moodle 
 
 | Dónde | Qué | Lo genera |
 |---|---|---|
-| **Moodle** | Curso `9A-2026`, 30 alumnos (`est01`–`est30`), tutora `tutor9a` (Andrea), DECE `dece` (Paola) y 10 días de asistencia | [`src/seed-moodle.js`](../src/seed-moodle.js) |
+| **Moodle** | Curso `9A-2026`, 30 alumnos (`est01`–`est30`), tutora `tutor9a` (Andrea), DECE `dece` (Paola), 10 días de asistencia + sesión de hoy | [`src/seed-moodle.js`](../src/seed-moodle.js) |
 | **Postgres `pulse` · `representantes`** | `rep01`–`rep30`, uno por alumno; `rep01` tiene además un segundo hijo (para probar "¿de cuál de tus hijos?") | [`src/seed-familias.js`](../src/seed-familias.js) |
-| **Postgres `pulse` · `checkins`** | Check-ins de voz de los últimos días (ánimo, nivel de inglés) | [`src/seed-checkins.js`](../src/seed-checkins.js) |
-| **Casos de voz de prueba** | `sofia-triste.json` (ánimo bajo), `lucas-rojo.json` (frase de riesgo → 🔴) | [`src/demo/`](../src/demo) |
+| **Moodle · tareas y notas** | 5 tareas con fecha de entrega, entregas y notas (0–10) | [`src/moodle/datos-academicos.php`](../src/moodle/datos-academicos.php) |
+| **Certificados de prueba** | PDF y foto de un certificado médico ficticio de Mateo | [`data/certificados/`](certificados) |
 
-**Caso principal de la demo:** Mateo Ruiz (`est07`, representante `rep07`, Lucía Ruiz) tiene
-3 faltas seguidas sin justificar y el ánimo a la baja, lo que dispara una alerta 🟡.
+**Caso principal de la demo:** Mateo Ruiz (`est07`, representante `rep07`, Lucía Ruiz) tiene 2 faltas sin justificar;
+en la demo la tutora lo marca ausente hoy → aviso a la familia → 3 faltas seguidas → alerta 🟠 al DECE.
+Benjamín Jaramillo (`est15`) llega al límite de faltas → 🔴.
 
 Para dejar todo en su estado inicial: `bash src/reset-demo.sh`.
 
@@ -27,7 +28,6 @@ Para dejar todo en su estado inicial: `bash src/reset-demo.sh`.
 
 - Fotos de certificados y notas de voz **no se guardan**: se procesan y se descartan. Solo
   queda el `file_id` de Telegram.
-- Las transcripciones de voz sí se guardan en `checkins` (datos sintéticos).
 
 ## Archivos de esta carpeta
 

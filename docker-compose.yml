@@ -1,6 +1,6 @@
 # Eight Pulse: todo corre en local con Docker.
 # Moodle (open source, GPLv3) es la fuente oficial de cursos, alumnos y asistencia.
-# n8n orquesta: Ventanilla Única y check-in de voz -> OpenAI -> motor de riesgo -> alertas al DECE.
+# n8n orquesta: falta en Moodle -> aviso a la familia -> justificación (OpenAI) -> tutora -> Moodle; alertas al DECE; consultas.
 
 # Nombre fijo: mismos contenedores y volúmenes sin importar el nombre de la carpeta
 name: eight-pulse
@@ -67,7 +67,6 @@ services:
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
       OPENAI_MODEL_RESPALDO: ${OPENAI_MODEL_RESPALDO:-gpt-4o}
-      OPENAI_MODEL_TRANSCRIPCION: ${OPENAI_MODEL_TRANSCRIPCION:-gpt-4o-mini-transcribe}
       # WhatsApp al DECE (opcional). Si se dejan vacías, la alerta solo queda en el panel.
       # Para usar el Evolution API del proyecto anterior: http://host.docker.internal:8080
       EVOLUTION_URL: ${EVOLUTION_URL:-}
