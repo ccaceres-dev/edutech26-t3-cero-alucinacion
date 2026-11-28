@@ -829,8 +829,13 @@ const m = [];
 m.push({ metodo: 'sendMessage', payload: { chat_id: s.chat_id, text:
   '📨 Recibido. Solicitud ' + cod + '\\n\\nEstudiante: ' + s.alumno + '\\nFaltas: ' + s.fechas_txt + '\\nMotivo: ' + s.motivo +
   (s.certificado_file_id ? '\\nCertificado: adjunto 📎' : '') + '\\n\\nLa envié a la tutora para su aprobación. Te aviso apenas responda.' } });
+// Un PDF se reenvía como documento (Telegram rechaza un PDF enviado como foto)
+let esPdf = false;
+try { esPdf = $('Foto a base64 (no se guarda)').first().json.foto_mime === 'application/pdf'; } catch {}
 for (const t of chats) {
-  if (s.certificado_file_id) m.push({ metodo: 'sendPhoto', payload: { chat_id: t, photo: s.certificado_file_id, caption: '📎 Adjunto de ' + cod } });
+  if (s.certificado_file_id) m.push(esPdf
+    ? { metodo: 'sendDocument', payload: { chat_id: t, document: s.certificado_file_id, caption: '📎 Certificado (PDF) de ' + cod } }
+    : { metodo: 'sendPhoto', payload: { chat_id: t, photo: s.certificado_file_id, caption: '📎 Adjunto de ' + cod } });
   m.push({ metodo: 'sendMessage', payload: { chat_id: t,
     text: '📝 Nueva justificación ' + cod + '\\n\\nEstudiante: ' + s.alumno + '\\nRepresentante: ' + (s.rep_nombre || '') +
       '\\nFaltas: ' + s.fechas_txt + '\\nMotivo: ' + s.motivo + '\\nCertificado médico: ' + (s.tiene_certificado ? 'sí' : 'no') +

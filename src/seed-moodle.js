@@ -113,7 +113,10 @@ async function main() {
   }
 
   // Marcar asistencia
-  const sessions = await moodle('mod_attendance_get_sessions', { attendanceid: attendanceId });
+  const hoyQuito = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
+  // La sesión de HOY la prepara src/sesion-hoy.js (todos presentes, para marcar la falta en vivo)
+  const sessions = (await moodle('mod_attendance_get_sessions', { attendanceid: attendanceId }))
+    .filter((s) => new Date((s.sessdate - 5 * 3600) * 1000).toISOString().slice(0, 10) < hoyQuito);
   sessions.sort((a, b) => a.sessdate - b.sessdate);
   for (const [idx, s] of sessions.entries()) {
     const st = Object.fromEntries(s.statuses.map((x) => [x.acronym, x.id])); // P, A, L, E
@@ -122,7 +125,8 @@ async function main() {
       let code = rand() < 0.07 ? 'L' : 'P';
       if (rand() < 0.03) code = 'A';
       if (stu.n === 12 && rand() < 0.6) code = 'L';
-      if (stu.n === 7 && daysFromEnd < 3) code = 'A';
+      // Mateo: 2 faltas previas; en la demo la tutora lo marca ausente HOY → 3 seguidas → 🟠 DECE
+      if (stu.n === 7 && daysFromEnd < 2) code = 'A';
       // est15: llega al límite de faltas (5): 3 ya justificadas al inicio + 2 sin justificar
       if (stu.n === 15 && [9, 7, 5].includes(daysFromEnd)) code = 'E';
       if (stu.n === 15 && [3, 1].includes(daysFromEnd)) code = 'A';
