@@ -399,15 +399,17 @@ return [{ json: { ok: true, accion: 'guardar', usuario, nombre, telefono, alumno
   const esRegenerar = ifTrue('¿Nuevo enlace?', "={{ $json.accion === 'regenerar' }}");
   // Código del enlace: aleatorio (gen_random_uuid), no se puede adivinar
   const regenerar = sql('Generar enlace nuevo', `
-UPDATE representantes SET codigo = 'f' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 9)
-WHERE usuario = $1
-RETURNING usuario, codigo
+WITH n AS MATERIALIZED (SELECT 'f' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 9) AS codigo)
+UPDATE representantes r SET codigo = n.codigo      -- un solo código para toda la familia (no uno por fila)
+FROM n
+WHERE r.usuario = $1
+RETURNING r.usuario, r.codigo
 `, '={{ [$json.usuario] }}');
   const guardarFam = sql('Guardar ficha', `
 WITH datos AS (
   SELECT COALESCE(NULLIF($1, ''), 'rep' || lpad((COALESCE((SELECT max(substring(usuario FROM 4)::int) FROM representantes
          WHERE usuario ~ '^rep[0-9]+$'), 0) + 1)::text, 2, '0')) AS usuario
-), cod AS (
+), cod AS MATERIALIZED (
   SELECT COALESCE((SELECT min(r.codigo) FROM representantes r, datos d WHERE r.usuario = d.usuario),
                   'f' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 9)) AS codigo
 ), sel AS (

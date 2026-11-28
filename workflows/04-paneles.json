@@ -199,7 +199,7 @@
       "typeVersion": 2.6,
       "parameters": {
         "operation": "executeQuery",
-        "query": "UPDATE representantes SET codigo = 'f' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 9)\nWHERE usuario = $1\nRETURNING usuario, codigo",
+        "query": "WITH n AS MATERIALIZED (SELECT 'f' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 9) AS codigo)\nUPDATE representantes r SET codigo = n.codigo      -- un solo código para toda la familia (no uno por fila)\nFROM n\nWHERE r.usuario = $1\nRETURNING r.usuario, r.codigo",
         "options": {
           "queryReplacement": "={{ [$json.usuario] }}"
         }
@@ -222,7 +222,7 @@
       "typeVersion": 2.6,
       "parameters": {
         "operation": "executeQuery",
-        "query": "WITH datos AS (\n  SELECT COALESCE(NULLIF($1, ''), 'rep' || lpad((COALESCE((SELECT max(substring(usuario FROM 4)::int) FROM representantes\n         WHERE usuario ~ '^rep[0-9]+$'), 0) + 1)::text, 2, '0')) AS usuario\n), cod AS (\n  SELECT COALESCE((SELECT min(r.codigo) FROM representantes r, datos d WHERE r.usuario = d.usuario),\n                  'f' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 9)) AS codigo\n), sel AS (\n  SELECT a.id, a.nombre FROM json_to_recordset($4::json) AS a(id int, nombre text)\n), quitar AS (   -- al editar: los estudiantes desmarcados dejan de estar asociados\n  DELETE FROM representantes r USING datos d WHERE r.usuario = d.usuario AND r.moodle_userid NOT IN (SELECT id FROM sel)\n)\nINSERT INTO representantes (usuario, nombre, telefono, moodle_userid, alumno, codigo)\nSELECT d.usuario, $2, NULLIF($3, ''), s.id, s.nombre, c.codigo FROM datos d, cod c, sel s\nON CONFLICT (usuario, moodle_userid) DO UPDATE SET nombre = EXCLUDED.nombre, telefono = EXCLUDED.telefono, alumno = EXCLUDED.alumno\nRETURNING usuario, codigo",
+        "query": "WITH datos AS (\n  SELECT COALESCE(NULLIF($1, ''), 'rep' || lpad((COALESCE((SELECT max(substring(usuario FROM 4)::int) FROM representantes\n         WHERE usuario ~ '^rep[0-9]+$'), 0) + 1)::text, 2, '0')) AS usuario\n), cod AS MATERIALIZED (\n  SELECT COALESCE((SELECT min(r.codigo) FROM representantes r, datos d WHERE r.usuario = d.usuario),\n                  'f' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 9)) AS codigo\n), sel AS (\n  SELECT a.id, a.nombre FROM json_to_recordset($4::json) AS a(id int, nombre text)\n), quitar AS (   -- al editar: los estudiantes desmarcados dejan de estar asociados\n  DELETE FROM representantes r USING datos d WHERE r.usuario = d.usuario AND r.moodle_userid NOT IN (SELECT id FROM sel)\n)\nINSERT INTO representantes (usuario, nombre, telefono, moodle_userid, alumno, codigo)\nSELECT d.usuario, $2, NULLIF($3, ''), s.id, s.nombre, c.codigo FROM datos d, cod c, sel s\nON CONFLICT (usuario, moodle_userid) DO UPDATE SET nombre = EXCLUDED.nombre, telefono = EXCLUDED.telefono, alumno = EXCLUDED.alumno\nRETURNING usuario, codigo",
         "options": {
           "queryReplacement": "={{ [$json.usuario, $json.nombre, $json.telefono, JSON.stringify($json.alumnos)] }}"
         }
