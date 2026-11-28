@@ -61,7 +61,25 @@ function workflow(name, nodes, links) {
 const save = (file, wf) => { wf.id = `pulse${file.slice(0, 2)}wf`.padEnd(16, '0'); writeFileSync(new URL(`../workflows/${file}`, import.meta.url), JSON.stringify(wf, null, 2) + '\n'); console.log('✔', file); };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 02 · Check-in de voz: nota de voz → Gemini → check-in → motor de riesgo
+// OpenAI: helpers comunes (Chat Completions con Structured Outputs)
+// ─────────────────────────────────────────────────────────────────────────────
+const OPENAI_AUTH = { parameters: [{ name: 'Authorization', value: "={{ 'Bearer ' + $env.OPENAI_API_KEY }}" }] };
+// bodyNode: nodo Code que deja el cuerpo en json.openai (sin "model"); el modelo se elige aquí
+const openaiChat = (name, bodyNode, modelExpr, extra = {}, timeout = 45000) => node(name, 'n8n-nodes-base.httpRequest', 4.2, {
+  method: 'POST',
+  url: 'https://api.openai.com/v1/chat/completions',
+  sendHeaders: true,
+  headerParameters: OPENAI_AUTH,
+  sendBody: true, specifyBody: 'json',
+  jsonBody: `={{ JSON.stringify({ ...$('${bodyNode}').first().json.openai, model: ${modelExpr} }) }}`,
+  options: { timeout },
+}, extra);
+const MODELO = "($env.OPENAI_MODEL || 'gpt-4o-mini')";
+const MODELO_RESPALDO = "($env.OPENAI_MODEL_RESPALDO || 'gpt-4o')";
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 02 · Check-in de voz: nota de voz → transcripción (OpenAI) → análisis (gpt-4o-mini)
+//      → check-in → motor de riesgo
 // ─────────────────────────────────────────────────────────────────────────────
 {
   const wh = webhook('POST /webhook/checkin', 'checkin');
@@ -70,83 +88,116 @@ const save = (file, wf) => { wf.id = `pulse${file.slice(0, 2)}wf`.padEnd(16, '0'
 // Entrada (JSON):
 //   moodle_userid  (obligatorio) id del alumno en Moodle
 //   nombre         (opcional)
-//   audio_base64 + mime  → se analiza con Gemini (el audio NO se guarda)
-//   texto                → alternativa sin audio (también va a Gemini)
-//   analisis             → modo simulado/respaldo: se salta Gemini (demo sin internet)
+//   audio_base64 + mime  → se transcribe y se analiza con OpenAI (el audio NO se guarda)
+//   texto                → alternativa sin audio (va directo al análisis)
+//   analisis             → modo simulado/respaldo: se salta la IA (demo sin internet)
 const b = $json.body || {};
 if (!b.moodle_userid) throw new Error('Falta moodle_userid');
 
 if (b.analisis) return [{ json: { ...b, modo: 'simulado' } }];
+if (!b.audio_base64 && !b.texto) throw new Error('Envía audio_base64, texto o analisis');
+
+return [{ json: {
+  moodle_userid: b.moodle_userid, nombre: b.nombre || null, curso: b.curso || '9A-2026', modo: 'openai',
+  audio_base64: b.audio_base64 || null, mime: b.mime || 'audio/ogg', texto: b.texto || '',
+} }];
+`);
+
+  const usarIA = ifTrue('¿Usar OpenAI?', "={{ $json.modo === 'openai' }}");
+  const traeAudio = ifTrue('¿Trae audio?', '={{ !!$json.audio_base64 }}');
+
+  const audioArchivo = code('Audio a archivo (no se guarda)', `
+// OpenAI deduce el formato por la extensión: Telegram manda ogg/opus y la app web, webm.
+const mime = String($json.mime || 'audio/ogg').split(';')[0].trim();
+const EXT = { 'audio/ogg': 'ogg', 'audio/oga': 'ogg', 'audio/opus': 'ogg', 'audio/webm': 'webm', 'video/webm': 'webm',
+  'audio/mp4': 'm4a', 'audio/m4a': 'm4a', 'audio/x-m4a': 'm4a', 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/wav': 'wav', 'audio/x-wav': 'wav' };
+const ext = EXT[mime] || 'ogg';
+const binary = await this.helpers.prepareBinaryData(Buffer.from($json.audio_base64, 'base64'), 'nota.' + ext, mime);
+return [{ json: {}, binary: { audio: binary } }];
+`);
+
+  const transcribir = node('OpenAI: transcribir audio', 'n8n-nodes-base.httpRequest', 4.2, {
+    method: 'POST',
+    url: 'https://api.openai.com/v1/audio/transcriptions',
+    sendHeaders: true,
+    headerParameters: OPENAI_AUTH,
+    sendBody: true,
+    contentType: 'multipart-form-data',
+    bodyParameters: { parameters: [
+      { parameterType: 'formBinaryData', name: 'file', inputDataFieldName: 'audio' },
+      { name: 'model', value: "={{ $env.OPENAI_MODEL_TRANSCRIPCION || 'gpt-4o-mini-transcribe' }}" },
+    ] },
+    options: { timeout: 60000 },
+  }, { retryOnFail: true, maxTries: 2 });
+
+  const armar = code('Armar análisis', `
+// Llega la transcripción ({ text }) o, sin audio, el texto que mandó el alumno.
+const prev = $('Preparar análisis').first().json;
+const texto = String($json.text ?? prev.texto ?? '').trim();
 
 const PROMPT = \`Eres el asistente del ritual matutino de un colegio bilingüe en Quito.
 Un alumno de 12 a 17 años respondió en voz alta: "How are you feeling today, and why?".
-Puede haber respondido en inglés o en español.
+Puede haber respondido en inglés o en español. Recibes la TRANSCRIPCIÓN de lo que dijo
+(no el audio), así que no evalúes la pronunciación.
 
 Devuelve SOLO el JSON pedido:
-- transcripcion: lo que dijo, literal.
+- transcripcion: la transcripción recibida, sin cambios.
 - idioma: "en" o "es".
 - nivel_cefr: nivel estimado de inglés (A1, A2, B1, B2, C1). Si habló en español, "NA".
 - consejo: UN consejo corto y amable para mejorar su inglés, a su nivel, en inglés simple,
   seguido de la traducción al español entre paréntesis. Empieza reconociendo algo que hizo bien.
-- error_comun: etiqueta corta del error principal (ej. "past simple", "subject-verb agreement",
-  "pronunciation: th"). "ninguno" si no hay.
-- animo: 1 (muy mal) a 5 (muy bien), según lo que dice y cómo lo dice.
+- error_comun: etiqueta corta del error principal de gramática o vocabulario (ej. "past simple",
+  "subject-verb agreement"). "ninguno" si no hay.
+- animo: 1 (muy mal) a 5 (muy bien), según lo que dice.
 - energia: 1 a 5.
 - riesgo: "palabra_riesgo" si menciona autolesión, ideas de muerte, acoso/bullying,
   violencia o maltrato en casa, abuso, o que alguien le hace daño. Si no, "ninguno".
 - frase_riesgo: la frase exacta que motivó el riesgo, o "".
-No diagnostiques. No inventes. Si el audio no se entiende, transcripcion = "" y animo = 3.\`;
+No diagnostiques. No inventes. Si la transcripción está vacía o no se entiende, transcripcion = "" y animo = 3.\`;
 
-const parts = [{ text: PROMPT }];
-if (b.audio_base64) parts.push({ inlineData: { mimeType: b.mime || 'audio/ogg', data: b.audio_base64 } });
-else if (b.texto) parts.push({ text: 'Respuesta del alumno (texto): ' + b.texto });
-else throw new Error('Envía audio_base64, texto o analisis');
-
-const S = (type, extra = {}) => ({ type, ...extra });
-const gemini = {
-  contents: [{ role: 'user', parts }],
-  generationConfig: {
-    temperature: 0.2,
-    responseMimeType: 'application/json',
-    responseSchema: S('OBJECT', {
-      properties: {
-        transcripcion: S('STRING'), idioma: S('STRING', { enum: ['en', 'es'] }),
-        nivel_cefr: S('STRING', { enum: ['A1', 'A2', 'B1', 'B2', 'C1', 'NA'] }),
-        consejo: S('STRING'), error_comun: S('STRING'),
-        animo: S('INTEGER'), energia: S('INTEGER'),
-        riesgo: S('STRING', { enum: ['ninguno', 'palabra_riesgo'] }), frase_riesgo: S('STRING'),
-      },
-      required: ['transcripcion', 'idioma', 'nivel_cefr', 'consejo', 'error_comun', 'animo', 'energia', 'riesgo', 'frase_riesgo'],
-    }),
+const schema = {
+  type: 'object',
+  properties: {
+    transcripcion: { type: 'string' },
+    idioma: { type: 'string', enum: ['en', 'es'] },
+    nivel_cefr: { type: 'string', enum: ['A1', 'A2', 'B1', 'B2', 'C1', 'NA'] },
+    consejo: { type: 'string' },
+    error_comun: { type: 'string' },
+    animo: { type: 'integer' },
+    energia: { type: 'integer' },
+    riesgo: { type: 'string', enum: ['ninguno', 'palabra_riesgo'] },
+    frase_riesgo: { type: 'string' },
   },
+  required: ['transcripcion', 'idioma', 'nivel_cefr', 'consejo', 'error_comun', 'animo', 'energia', 'riesgo', 'frase_riesgo'],
+  additionalProperties: false,
 };
-// Importante: no reenviamos el audio a ningún otro nodo ni lo guardamos.
-return [{ json: { moodle_userid: b.moodle_userid, nombre: b.nombre || null, curso: b.curso || '9A-2026', modo: 'gemini', gemini } }];
+
+const openai = {
+  temperature: 0.2,
+  response_format: { type: 'json_schema', json_schema: { name: 'checkin', strict: true, schema } },
+  messages: [
+    { role: 'system', content: PROMPT },
+    { role: 'user', content: 'Transcripción del alumno: ' + (texto || '(vacía)') },
+  ],
+};
+// Importante: el audio no se reenvía a ningún otro nodo ni se guarda.
+return [{ json: { moodle_userid: prev.moodle_userid, nombre: prev.nombre, curso: prev.curso, texto, openai } }];
 `);
 
-  const esGemini = ifTrue('¿Usar Gemini?', "={{ $json.modo === 'gemini' }}");
-
-  const geminiCall = (name, modelExpr, extra = {}) => node(name, 'n8n-nodes-base.httpRequest', 4.2, {
-    method: 'POST',
-    url: `={{ 'https://generativelanguage.googleapis.com/v1beta/models/' + ${modelExpr} + ':generateContent' }}`,
-    sendHeaders: true,
-    headerParameters: { parameters: [{ name: 'x-goog-api-key', value: '={{ $env.GEMINI_API_KEY }}' }] },
-    sendBody: true, specifyBody: 'json', jsonBody: "={{ JSON.stringify($('Preparar análisis').first().json.gemini) }}",
-    options: { timeout: 30000 },
-  }, extra);
-
   // Cascada: si el modelo principal falla o se queda sin cuota, se usa el de respaldo.
-  const llamarGemini = geminiCall('Gemini: modelo principal', "($env.GEMINI_MODEL || 'gemini-3.5-flash-lite')",
-    { onError: 'continueRegularOutput' });
-  const fallo = ifTrue('¿Falló el principal?', '={{ !$json.candidates }}');
-  const respaldo = geminiCall('Gemini: modelo de respaldo', "($env.GEMINI_MODEL_RESPALDO || 'gemini-3.6-flash')",
-    { retryOnFail: true, maxTries: 2 });
+  const llamarIA = openaiChat('OpenAI: modelo principal', 'Armar análisis', MODELO, { onError: 'continueRegularOutput' }, 30000);
+  const fallo = ifTrue('¿Falló el principal?', '={{ !$json.choices }}');
+  const respaldo = openaiChat('OpenAI: modelo de respaldo', 'Armar análisis', MODELO_RESPALDO, { retryOnFail: true, maxTries: 2 }, 30000);
 
-  const leerGemini = code('Leer respuesta de Gemini', `
-const prev = $('Preparar análisis').first().json;
-const txt = $json.candidates?.[0]?.content?.parts?.map(p => p.text).join('') || '{}';
+  const leerIA = code('Leer respuesta de OpenAI', `
+const prev = $('Armar análisis').first().json;
+const msg = $json.choices?.[0]?.message || {};
+if (msg.refusal) throw new Error('OpenAI rechazó la solicitud: ' + msg.refusal);
+const txt = msg.content || '{}';
 let analisis;
-try { analisis = JSON.parse(txt); } catch { throw new Error('Gemini no devolvió JSON: ' + txt.slice(0, 200)); }
+try { analisis = JSON.parse(txt); } catch { throw new Error('OpenAI no devolvió JSON: ' + txt.slice(0, 200)); }
+// La transcripción oficial es la del servicio de transcripción, no la que reescriba el modelo
+if (prev.texto) analisis.transcripcion = prev.texto;
 return [{ json: { moodle_userid: prev.moodle_userid, nombre: prev.nombre, curso: prev.curso, analisis } }];
 `);
 
@@ -200,10 +251,12 @@ RETURNING id
   _demo_alertas: $json.alertas
 }) }}`);
 
-  save('02-checkin-voz.json', workflow('02 · Check-in de voz (Gemini)',
-    [wh, preparar, esGemini, llamarGemini, fallo, respaldo, leerGemini, normalizar, guardar, riesgo, respuesta],
-    [[wh, preparar], [preparar, esGemini], [esGemini, llamarGemini, 0], [esGemini, normalizar, 1],
-     [llamarGemini, fallo], [fallo, respaldo, 0], [fallo, leerGemini, 1], [respaldo, leerGemini], [leerGemini, normalizar], [normalizar, guardar], [guardar, riesgo], [riesgo, respuesta]]));
+  save('02-checkin-voz.json', workflow('02 · Check-in de voz (OpenAI)',
+    [wh, preparar, usarIA, traeAudio, audioArchivo, transcribir, armar, llamarIA, fallo, respaldo, leerIA, normalizar, guardar, riesgo, respuesta],
+    [[wh, preparar], [preparar, usarIA], [usarIA, traeAudio, 0], [usarIA, normalizar, 1],
+     [traeAudio, audioArchivo, 0], [traeAudio, armar, 1], [audioArchivo, transcribir], [transcribir, armar],
+     [armar, llamarIA], [llamarIA, fallo], [fallo, respaldo, 0], [fallo, leerIA, 1], [respaldo, leerIA], [leerIA, normalizar],
+     [normalizar, guardar], [guardar, riesgo], [riesgo, respuesta]]));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -883,48 +936,48 @@ Extrae SOLO lo que el mensaje (y la imagen, si hay) dice. NO inventes nada:
 - datos_faltantes: lista de lo que falta para tramitarla ("estudiante", "fecha", "motivo").
 - respuesta_sugerida: una frase corta y amable para el representante, en español.\`;
 
-const parts = [{ text: PROMPT }, { text: 'Mensaje del representante: ' + (b.texto || '(sin texto, solo adjunto)') }];
-if ($json.foto_b64) parts.push({ inlineData: { mimeType: $json.foto_mime, data: $json.foto_b64 } });
+const content = [{ type: 'text', text: 'Mensaje del representante: ' + (b.texto || '(sin texto, solo adjunto)') }];
+if ($json.foto_b64) {
+  const dataUrl = 'data:' + $json.foto_mime + ';base64,' + $json.foto_b64;
+  content.push($json.foto_mime === 'application/pdf'
+    ? { type: 'file', file: { filename: 'certificado.pdf', file_data: dataUrl } }
+    : { type: 'image_url', image_url: { url: dataUrl, detail: 'high' } });
+}
 
-const S = (type, extra = {}) => ({ type, ...extra });
-const gemini = {
-  contents: [{ role: 'user', parts }],
-  generationConfig: {
-    temperature: 0,
-    responseMimeType: 'application/json',
-    responseSchema: S('OBJECT', {
-      properties: {
-        tipo: S('STRING', { enum: ['justificacion', 'certificado', 'pension', 'otro'] }),
-        estudiante_nombre: S('STRING'), fecha_inicio: S('STRING'), fecha_fin: S('STRING'), motivo: S('STRING'),
-        tiene_certificado_medico: S('BOOLEAN'), datos_faltantes: S('ARRAY', { items: S('STRING') }),
-        respuesta_sugerida: S('STRING'),
-      },
-      required: ['tipo', 'estudiante_nombre', 'fecha_inicio', 'fecha_fin', 'motivo', 'tiene_certificado_medico', 'datos_faltantes', 'respuesta_sugerida'],
-    }),
+const schema = {
+  type: 'object',
+  properties: {
+    tipo: { type: 'string', enum: ['justificacion', 'certificado', 'pension', 'otro'] },
+    estudiante_nombre: { type: 'string' }, fecha_inicio: { type: 'string' }, fecha_fin: { type: 'string' },
+    motivo: { type: 'string' }, tiene_certificado_medico: { type: 'boolean' },
+    datos_faltantes: { type: 'array', items: { type: 'string' } }, respuesta_sugerida: { type: 'string' },
   },
+  required: ['tipo', 'estudiante_nombre', 'fecha_inicio', 'fecha_fin', 'motivo', 'tiene_certificado_medico', 'datos_faltantes', 'respuesta_sugerida'],
+  additionalProperties: false,
 };
-return [{ json: { ...base, modo: 'gemini', gemini } }];
+const openai = {
+  temperature: 0,
+  response_format: { type: 'json_schema', json_schema: { name: 'solicitud_ventanilla', strict: true, schema } },
+  messages: [{ role: 'system', content: PROMPT }, { role: 'user', content }],
+};
+return [{ json: { ...base, modo: 'openai', openai } }];
 `);
 
-  const usarIA = ifTrue('¿Usar Gemini? ', "={{ $json.modo === 'gemini' }}");
-  const geminiCall = (name, modelExpr) => node(name, 'n8n-nodes-base.httpRequest', 4.2, {
-    method: 'POST',
-    url: `={{ 'https://generativelanguage.googleapis.com/v1beta/models/' + ${modelExpr} + ':generateContent' }}`,
-    sendHeaders: true,
-    headerParameters: { parameters: [{ name: 'x-goog-api-key', value: '={{ $env.GEMINI_API_KEY }}' }] },
-    sendBody: true, specifyBody: 'json', jsonBody: "={{ JSON.stringify($('Preparar extracción').first().json.gemini) }}",
-    options: { timeout: 45000 },
-  }, { onError: 'continueRegularOutput' });
-  const iaPrincipal = geminiCall('Gemini: extraer datos', "($env.GEMINI_MODEL || 'gemini-3.5-flash-lite')");
-  const falloIA = ifTrue('¿Falló el principal? ', '={{ !$json.candidates }}');
-  const iaRespaldo = geminiCall('Gemini: respaldo', "($env.GEMINI_MODEL_RESPALDO || 'gemini-3.6-flash')");
+  const usarIA = ifTrue('¿Usar OpenAI?', "={{ $json.modo === 'openai' }}");
+  const iaPrincipal = openaiChat('OpenAI: extraer datos', 'Preparar extracción', MODELO, { onError: 'continueRegularOutput' });
+  const falloIA = ifTrue('¿Falló el principal?', '={{ !$json.choices }}');
+  const iaRespaldo = openaiChat('OpenAI: respaldo', 'Preparar extracción', MODELO_RESPALDO, { onError: 'continueRegularOutput' });
 
   const validar = code('Validar solicitud (cero alucinación)', `
 // La IA propone; aquí se valida contra Moodle. Si falta algo, se pregunta: no se inventa.
 const p = $('Preparar extracción').first().json;
 let a = null;
 if (p.modo === 'simulado') a = p.analisis;
-else { try { a = JSON.parse($json.candidates?.[0]?.content?.parts?.map(x => x.text).join('') || ''); } catch {} }
+else {
+  const msg = $json.choices?.[0]?.message;
+  // Sin datos si hubo error, rechazo del modelo o respuesta cortada: se le pide reintentar
+  if (msg && !msg.refusal && $json.choices[0].finish_reason === 'stop') { try { a = JSON.parse(msg.content || ''); } catch {} }
+}
 
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const fmt = f => { const d = new Date(f + 'T12:00:00Z'); return DIAS[d.getUTCDay()] + ' ' + d.getUTCDate() + '/' + (d.getUTCMonth() + 1); };

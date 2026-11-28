@@ -2,7 +2,7 @@
 // Los ids salen de Moodle (API), así que hay que correr antes seed-moodle.js.
 //
 // Uso:
-//   export $(cat .env) && node tools/seed-checkins.js | docker exec -i pulse-db psql -U pulse -d pulse
+//   set -a; . ./.env; set +a; node tools/seed-checkins.js | docker exec -i pulse-db psql -U pulse -d pulse
 //
 // Casos preparados para la demo:
 //   est07 Mateo Ruiz   → ánimo bajando 4,3,2,2 y luego 3 faltas seguidas en Moodle  → 🟡 al correr el barrido

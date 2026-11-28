@@ -2,7 +2,7 @@
   "name": "07 · Bot de Telegram (representante, tutor, alumno, DECE)",
   "nodes": [
     {
-      "id": "n45",
+      "id": "n49",
       "name": "Cada 3 segundos",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
@@ -22,7 +22,7 @@
       ]
     },
     {
-      "id": "n46",
+      "id": "n50",
       "name": "¿Bot configurado? + offset",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -35,7 +35,7 @@
       ]
     },
     {
-      "id": "n47",
+      "id": "n51",
       "name": "Telegram: mensajes nuevos",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -51,7 +51,7 @@
       ]
     },
     {
-      "id": "n48",
+      "id": "n52",
       "name": "Guardar offset + separar",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -64,7 +64,7 @@
       ]
     },
     {
-      "id": "n49",
+      "id": "n53",
       "name": "Procesar update",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -85,7 +85,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n50",
+      "id": "n54",
       "name": "POST /webhook/telegram",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -102,7 +102,7 @@
       "webhookId": "eight-pulse-telegram"
     },
     {
-      "id": "n51",
+      "id": "n55",
       "name": "Leer mensaje",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -115,7 +115,7 @@
       ]
     },
     {
-      "id": "n52",
+      "id": "n56",
       "name": "¿Quién es? (vínculo)",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -139,7 +139,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "n53",
+      "id": "n57",
       "name": "Decidir",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -152,7 +152,7 @@
       ]
     },
     {
-      "id": "n54",
+      "id": "n58",
       "name": "¿Qué hacer?",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
@@ -168,7 +168,7 @@
       ]
     },
     {
-      "id": "n55",
+      "id": "n59",
       "name": "Registrar chat del DECE",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -191,7 +191,7 @@
       }
     },
     {
-      "id": "n56",
+      "id": "n60",
       "name": "Mensaje DECE registrado",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -204,7 +204,7 @@
       ]
     },
     {
-      "id": "n57",
+      "id": "n61",
       "name": "¿Es representante?",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -228,7 +228,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "n58",
+      "id": "n62",
       "name": "Moodle: curso",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -269,7 +269,7 @@
       ]
     },
     {
-      "id": "n59",
+      "id": "n63",
       "name": "Moodle: usuarios del curso",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -306,7 +306,7 @@
       ]
     },
     {
-      "id": "n60",
+      "id": "n64",
       "name": "Resultado del vínculo",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -319,7 +319,7 @@
       ]
     },
     {
-      "id": "n61",
+      "id": "n65",
       "name": "Guardar vínculo",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -343,7 +343,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "n62",
+      "id": "n66",
       "name": "Respuesta del vínculo",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -356,7 +356,7 @@
       ]
     },
     {
-      "id": "n63",
+      "id": "n67",
       "name": "¿Nota de voz?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -390,7 +390,7 @@
       ]
     },
     {
-      "id": "n64",
+      "id": "n68",
       "name": "Telegram: ubicar audio",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -406,7 +406,7 @@
       ]
     },
     {
-      "id": "n65",
+      "id": "n69",
       "name": "Telegram: descargar audio",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -427,7 +427,7 @@
       ]
     },
     {
-      "id": "n66",
+      "id": "n70",
       "name": "Audio a base64 (no se guarda)",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -440,7 +440,7 @@
       ]
     },
     {
-      "id": "n67",
+      "id": "n71",
       "name": "Check-in (flujo 02)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -461,7 +461,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n68",
+      "id": "n72",
       "name": "Feedback de inglés",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -474,7 +474,7 @@
       ]
     },
     {
-      "id": "n69",
+      "id": "n73",
       "name": "Ventanilla: nueva solicitud (08)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -495,7 +495,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n70",
+      "id": "n74",
       "name": "Ventanilla: decisión del tutor (08)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -516,7 +516,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n71",
+      "id": "n75",
       "name": "Armar mensaje",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -529,7 +529,7 @@
       ]
     },
     {
-      "id": "n72",
+      "id": "n76",
       "name": "Telegram: responder",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -550,7 +550,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n73",
+      "id": "n77",
       "name": "POST /webhook/telegram/dece",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -567,7 +567,7 @@
       "webhookId": "eight-pulse-telegram-dece"
     },
     {
-      "id": "n74",
+      "id": "n78",
       "name": "Chats del DECE",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -588,7 +588,7 @@
       }
     },
     {
-      "id": "n75",
+      "id": "n79",
       "name": "Alerta para cada chat",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -601,7 +601,7 @@
       ]
     },
     {
-      "id": "n76",
+      "id": "n80",
       "name": "Telegram: alerta al DECE",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,

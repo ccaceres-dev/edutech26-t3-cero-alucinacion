@@ -1,9 +1,9 @@
 # Ventanilla Única · Las faltas se justifican por Telegram y llegan solas a Moodle
 
 **EduTech Hackathon 2026 · Track 3: Soluciones comerciales y administrativas para instituciones**
-**Equipo:** Cero Alucinación · Jordan · Anderson · Carlos · Felipe
+**Equipo:** Cero Alucinación · Anderson · Carlos
 
-📖 **Cómo funciona cada flujo y qué falta:** [`docs/FLUJOS.md`](docs/FLUJOS.md)
+📖 **Cómo funciona cada flujo y qué falta:** [`docs/FLUJOS.md`](docs/FLUJOS.md) · 🏗️ [Arquitectura](docs/arquitectura.md) · 🎬 [Guion de la demo](docs/demo.md) · 🗂️ [Datos](data/README.md)
 
 > El representante justifica la falta desde Telegram (texto + foto del certificado). La IA prepara la
 > solicitud, la tutora la aprueba con un botón y **Moodle se actualiza solo**. Con las mismas faltas,
@@ -76,7 +76,7 @@ El docente ve solo datos agregados del grupo.
 ## 🏗️ Arquitectura
 
 ```
-Representante ─┐                        ┌─► Gemini: extrae datos (texto + foto) / analiza la voz
+Representante ─┐                        ┌─► OpenAI: extrae datos (texto + foto) / transcribe y analiza la voz
 Tutor/a ───────┼─► Bot de Telegram ─► n8n ┤
 Alumno ────────┤   (un solo bot)          ├─► Moodle (API REST oficial)
 DECE ◄─────────┘                          │     · lee faltas (mod_attendance_get_sessions)
@@ -90,7 +90,7 @@ DECE ◄─────────┘                          │     · lee f
 | Sistema del colegio | **Moodle 5.3** + plugin **Attendance** (software libre, GPLv3) |
 | Orquestación | **n8n** self-hosted (8 flujos) |
 | Canal | **Telegram Bot API** (sin túnel: n8n consulta cada 3 s) · web de respaldo para el check-in |
-| IA | **Google Gemini** con salida JSON por esquema (extracción de solicitudes y análisis de voz) |
+| IA | **OpenAI `gpt-4o-mini`** con salida JSON por esquema (extracción de solicitudes y análisis de voz) · `gpt-4o-mini-transcribe` para la voz · respaldo `gpt-4o` |
 | Datos propios | PostgreSQL 17: solicitudes, check-ins, alertas, vínculos de Telegram. **Moodle sigue siendo la fuente oficial** |
 
 ### Integración con Moodle
@@ -121,16 +121,16 @@ n8n usa la **API REST estándar de Moodle** con un token de un servicio externo 
 
 ## 🚀 Cómo levantarlo
 
-Requisitos: Docker Desktop, Node.js 24+, una API key de Gemini.
+Requisitos: Docker Desktop, Node.js 24+, una API key de OpenAI.
 
 ```bash
 bash setup.sh                                   # levanta todo, instala Attendance, activa web services, crea el token en .env
-export $(cat .env) && node tools/seed-moodle.js # curso 9A-2026: 30 alumnos sintéticos y 10 días de asistencia
+set -a; . ./.env; set +a; node tools/seed-moodle.js  # curso 9A-2026: 30 alumnos sintéticos y 10 días de asistencia
 bash tools/importar.sh                          # genera, importa y publica los 8 flujos de n8n + credencial
 bash tools/reset-demo.sh                        # representantes, check-ins sintéticos y estado inicial de la demo
 ```
 
-Agregar a `.env` `GEMINI_API_KEY=...` y `TELEGRAM_BOT_TOKEN=...` (de @BotFather) y ejecutar `docker compose up -d n8n`.
+Agregar a `.env` `OPENAI_API_KEY=...` y `TELEGRAM_BOT_TOKEN=...` (de @BotFather) y ejecutar `docker compose up -d n8n`.
 
 | Flujo de n8n | URL |
 |---|---|
@@ -154,6 +154,23 @@ En Git Bash (Windows) exporta antes `MSYS_NO_PATHCONV=1` para los comandos `dock
 | Moodle | http://localhost:8081 (admin / `Pulse-Demo-2026!`) |
 | n8n | http://localhost:5679 |
 
+## ✅ Estado (sábado 28/11)
+
+| Pieza | Estado |
+|---|---|
+| Moodle 5.3 + Attendance + API (`eight_pulse`) | ✅ funcionando en local |
+| **08 Ventanilla:** solicitud → validación contra Moodle → tutora aprueba → falta **A → E** en Moodle | ✅ probado en modo simulado · ⚠️ falta probar con OpenAI y una foto real |
+| Si falta un dato, el bot pregunta y muestra las faltas reales | ✅ |
+| Doble clic o alguien que no es tutor intenta aprobar → se rechaza · Rechazo → Moodle no cambia | ✅ |
+| **07 Bot de Telegram** (representante, tutora, DECE, alumno) | ✅ simulado · ⚠️ falta probar con el bot real |
+| 03 Motor de riesgo + 05 Barrido (Mateo 🟡) · 04 Paneles | ✅ |
+| 02/06 Check-in de voz en inglés | ✅ simulado · ⚠️ falta la clave de OpenAI |
+| Aviso a secretaría por Telegram al aprobar | ⏳ pendiente (hoy queda en el panel) |
+| Conversación con memoria (completar un borrador) | ⏳ pendiente |
+| Certificado de matrícula | ⏳ fuera del MVP |
+
+Checklist del día: [`PENDIENTES.md`](PENDIENTES.md).
+
 ## 📁 Estructura del repositorio
 
 ```
@@ -168,14 +185,14 @@ En Git Bash (Windows) exporta antes `MSYS_NO_PATHCONV=1` para los comandos `dock
 ├── tools/                   ← generador, importador, datos sintéticos, reset de la demo
 ├── db/init/                 ← tablas propias (solicitudes, alertas, check-ins, Telegram)
 ├── moodle/bootstrap.php     ← servicio web eight_pulse (mínimo privilegio)
-├── docs/                    ← arquitectura v1, demo, evidencia
+├── docs/                    ← arquitectura, guion de la demo, evidencia
 ├── n8n/                     ← versión 1 (Google Sheets + OpenAI), reemplazada por workflows/07 y 08
-└── data/                    ← CSV de la versión 1 (los datos de la demo ahora viven en Moodle)
+└── data/                    ← declaración de datos sintéticos (los de la demo se generan en Moodle y Postgres)
 ```
 
 ## 🤖 Uso de IA (declaración)
 
-- **En el producto:** Google Gemini para extraer los datos de las justificaciones (texto y foto del certificado), transcribir la voz, evaluar el nivel de inglés y estimar ánimo y riesgo. Salida siempre en JSON con esquema.
+- **En el producto:** OpenAI (`gpt-4o-mini`) para extraer los datos de las justificaciones (texto y foto del certificado); `gpt-4o-mini-transcribe` para transcribir la voz, y `gpt-4o-mini` para evaluar el nivel de inglés y estimar ánimo y riesgo. Salida siempre en JSON con esquema.
 - **Para construir:** usamos Claude (Anthropic) como asistente de código y de investigación. Detalle en [`AI_USAGE.md`](AI_USAGE.md).
 
 ## 📅 Checkpoints

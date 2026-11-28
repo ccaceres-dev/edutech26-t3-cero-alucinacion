@@ -2,7 +2,7 @@
   "name": "06 · App de check-in (respaldo)",
   "nodes": [
     {
-      "id": "n35",
+      "id": "n39",
       "name": "GET /webhook/app",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -19,7 +19,7 @@
       "webhookId": "eight-pulse-app"
     },
     {
-      "id": "n36",
+      "id": "n40",
       "name": "Moodle: alumnos del curso",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -35,7 +35,7 @@
       ]
     },
     {
-      "id": "n37",
+      "id": "n41",
       "name": "HTML app de check-in",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -48,7 +48,7 @@
       ]
     },
     {
-      "id": "n38",
+      "id": "n42",
       "name": "Responder app",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,

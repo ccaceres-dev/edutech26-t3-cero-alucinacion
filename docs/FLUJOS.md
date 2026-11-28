@@ -36,8 +36,8 @@ Las dos propuestas del equipo trabajan sobre **lo mismo: las faltas en Moodle**.
   representante   tutora  alumno ───────────────────────┤
             │      │                                    ▼
             ▼      ▼                          ┌──────────────────┐
-   ┌───────────────────────┐                  │ 02 Check-in voz  │──► Gemini
-   │ 08 Ventanilla Única   │──► Gemini        └────────┬─────────┘
+   ┌───────────────────────┐                  │ 02 Check-in voz  │──► OpenAI
+   │ 08 Ventanilla Única   │──► OpenAI        └────────┬─────────┘
    │ solicitud → aprobación│                           │
    │ → Moodle (A → E)      │                           ▼
    └─────────┬─────────────┘                  ┌──────────────────┐   ┌────────────────┐
@@ -62,9 +62,9 @@ Las dos propuestas del equipo trabajan sobre **lo mismo: las faltas en Moodle**.
 - **Devuelve un formato común:** por alumno, `faltas`, `atrasos`, `faltasSeguidas` y `faltasDetalle` (fecha + `sessionid`, lo que hace falta para justificarla después).
 - **Por qué importa:** es el único flujo que sabe que existe Moodle. Para cambiar a otro sistema, se cambia solo este.
 
-### 02 · Check-in de voz (Gemini) · *valor agregado*
+### 02 · Check-in de voz (OpenAI) · *valor agregado*
 - **Se activa:** `POST /webhook/checkin` (desde la app 06 o el bot 07).
-- **Hace:** manda la nota de voz a Gemini, que devuelve en JSON la transcripción, el nivel de inglés (A1–C1), un consejo, el ánimo (1–5) y si hay frases de riesgo. Tiene **modelo de respaldo** si el principal falla.
+- **Hace:** transcribe la nota de voz con `gpt-4o-mini-transcribe` y le pasa el texto a `gpt-4o-mini`, que devuelve en JSON el nivel de inglés (A1–C1), un consejo, el ánimo (1–5) y si hay frases de riesgo. Tiene **modelo de respaldo** (`gpt-4o`) si el principal falla. Como se analiza el texto, no evalúa la pronunciación.
 - **Red de seguridad:** una lista de palabras ("they hit me", "me quiero morir"…) escala **siempre**, aunque la IA no lo marque.
 - **Guarda** el check-in en Postgres (**el audio NO se guarda**), llama al motor de riesgo (03) y le devuelve al alumno solo el consejo de inglés.
 
@@ -109,8 +109,8 @@ Las dos propuestas del equipo trabajan sobre **lo mismo: las faltas en Moodle**.
 ### 08 · Ventanilla Única: justificación de faltas → Moodle ⭐
 **A. Nueva solicitud** (`POST /webhook/ventanilla`, la llama el 07)
 1. Busca los hijos del representante y sus **faltas sin justificar en Moodle** (conector 01).
-2. Si hay foto (certificado), la descarga de Telegram y se la pasa a Gemini **sin guardarla**.
-3. **Gemini extrae** tipo, estudiante, fecha de inicio y fin, motivo y si hay certificado (JSON con esquema). El prompt incluye la fecha de hoy y las faltas reales, para resolver "ayer" o "el lunes".
+2. Si hay foto (certificado), la descarga de Telegram y se la pasa a OpenAI **sin guardarla** (imagen o PDF).
+3. **`gpt-4o-mini` extrae** tipo, estudiante, fecha de inicio y fin, motivo y si hay certificado (JSON con esquema). El prompt incluye la fecha de hoy y las faltas reales, para resolver "ayer" o "el lunes".
 4. **Validación "cero alucinación"**: ¿es su hijo? ¿hay faltas esos días? ¿hay motivo? Si falta algo, **pregunta** y muestra las faltas registradas. No inventa.
 5. Crea la solicitud `SOL-0001` (pendiente). El representante recibe la confirmación y la tutora recibe la foto con los botones **✅ Aprobar / ❌ Rechazar**.
 
@@ -136,12 +136,12 @@ Las dos propuestas del equipo trabajan sobre **lo mismo: las faltas en Moodle**.
 
 ```bash
 bash setup.sh                                    # Moodle + Attendance + API + token en .env
-export $(cat .env) && node tools/seed-moodle.js  # curso, alumnos y asistencia
+set -a; . ./.env; set +a; node tools/seed-moodle.js  # curso, alumnos y asistencia
 bash tools/importar.sh                           # importa y publica los 8 flujos
 bash tools/reset-demo.sh                         # representantes, check-ins y estado inicial
 ```
 
-En `.env` agregar `GEMINI_API_KEY` y `TELEGRAM_BOT_TOKEN`, y luego `docker compose up -d n8n`.
+En `.env` agregar `OPENAI_API_KEY` y `TELEGRAM_BOT_TOKEN`, y luego `docker compose up -d n8n`.
 Los JSON de `workflows/` se generan con `tools/build-workflows.js`: **se editan ahí, no a mano**.
 
 ---
@@ -151,20 +151,19 @@ Los JSON de `workflows/` se generan con `tools/build-workflows.js`: **se editan 
 **Antes del checkpoint (12:30)**
 - [ ] **Revisar esta rama y mezclarla a `main`** (Pull Request desde `unificacion-ventanilla-moodle-dece`).
 - [ ] **Decidir qué hacer con la versión 1:** `n8n/justificacion_faltas.json` (Google Sheets + OpenAI + ngrok) y los CSV de `data/` ya **no se usan**; los reemplazan los flujos 07 y 08 con Moodle. Propuesta: moverlos a `legacy/` o borrarlos para no confundir al jurado.
-- [ ] **Actualizar `docs/demo.md`** con el guion nuevo (está en `PENDIENTES.md` → "Demo").
+- [x] **Actualizar `docs/demo.md`** con el guion nuevo (está en `PENDIENTES.md` → "Demo").
 - [ ] **Crear 1 o 2 certificados médicos sintéticos** (imagen) en `data/certificados/` para la demo. Que digan claramente que son ficticios.
 
 **Documentos que pide el jurado**
 - [ ] `docs/evidencia.md`: completar la mini-encuesta o entrevistas (representantes, docentes, secretaría) con el número de respuestas real. Política "cero alucinación": nada de cifras sin fuente.
-- [ ] Revisar `AI_USAGE.md` y `PRIOR_WORK.md`: ya actualicé OpenAI → Gemini y agregué Moodle/Attendance. Confirmar que todo está bien declarado.
+- [ ] Revisar `AI_USAGE.md` y `PRIOR_WORK.md`: Gemini → OpenAI (`gpt-4o-mini`) actualizado; Moodle/Attendance agregados. Confirmar que todo está bien declarado.
 
 **Si da el tiempo (en orden de impacto)**
 - [ ] **Aviso a secretaría por Telegram** cuando se aprueba una justificación. Hoy solo queda en el panel. Se agrega en el flujo 08, nodo "Notificar a todos".
 - [ ] **Conversación con memoria:** hoy, si el bot pregunta la fecha, el representante tiene que reenviar todo el mensaje. Mejora: guardar el borrador y completarlo con la respuesta.
 - [ ] Certificado de matrícula (estaba en su alcance original como "si da el tiempo").
 
-## Lo que le queda al resto
+## Lo que le queda a Anderson (y tareas compartidas)
 
-- **Anderson:** crear el bot real, probar la Ventanilla con Gemini y una foto real, y vincular los celulares para la demo.
-- **Jordan:** probar el prompt de extracción ("ayer", "el lunes", foto borrosa) y el de voz.
-- **Felipe:** guion de 3 minutos, video de respaldo y ensayo con reloj.
+- **Anderson:** crear el bot real, probar la Ventanilla con OpenAI y una foto real, vincular los celulares para la demo y probar el prompt de extracción ("ayer", "el lunes", foto borrosa) y el de voz.
+- **Carlos (además de su lista):** guion de 3 minutos ([`docs/demo.md`](demo.md)), video de respaldo y ensayo con reloj.

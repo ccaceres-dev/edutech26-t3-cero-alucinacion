@@ -1,58 +1,106 @@
-# Arquitectura
+# Arquitectura (v2: Moodle + OpenAI + Telegram)
+
+> Qué hace cada flujo, paso a paso: [`FLUJOS.md`](FLUJOS.md). Este documento explica las
+> piezas, cómo se conectan y por qué las elegimos.
 
 ## Vista general
 
 ```mermaid
-sequenceDiagram
-    actor R as Representante
-    participant TG as Telegram
-    participant N as n8n
-    participant L as GPT-4o mini (LLM)
-    participant DB as Google Sheets / Supabase
-    actor T as Tutor/a
-    actor S as Secretaría
-
-    R->>TG: "Mi hijo Mateo faltó el lunes, estaba enfermo" + foto
-    TG->>N: webhook (message)
-    N->>DB: buscar representante por chat_id
-    N->>L: texto + imagen → JSON {tipo, estudiante, fechas, motivo}
-    L-->>N: JSON validado por esquema
-    N->>DB: crear solicitud (estado = pendiente)
-    N->>R: "Recibido. Solicitud SOL-0001 enviada al tutor."
-    N->>T: resumen + botones [Aprobar] [Rechazar]
-    T->>TG: clic en botón
-    TG->>N: webhook (callback_query)
-    N->>DB: actualizar estado (aprobada / rechazada)
-    N->>R: notificación de resultado
-    N->>S: notificación para registro
+flowchart LR
+    R[Representante] & T[Tutor/a] & A[Alumno] <-->|un solo bot| TG[Telegram Bot API]
+    TG <-->|getUpdates cada 3 s, sin túnel| N07[07 Bot Telegram]
+    N07 --> N08[08 Ventanilla Única]
+    N07 --> N02[02 Check-in de voz]
+    WEB[06 App web de check-in] --> N02
+    N08 <-->|texto + foto → JSON| G[OpenAI gpt-4o-mini]
+    N02 <-->|audio → transcripción → JSON| G
+    N08 --> N01[01 Conector Moodle]
+    N03[03 Motor de riesgo] --> N01
+    N05[05 Barrido L-V 10:00] --> N03
+    N02 --> N03
+    N08 -->|re-evalúa| N03
+    N01 <-->|API REST, servicio eight_pulse| M[(Moodle 5.3 + Attendance)]
+    N08 -->|falta A → E| M
+    N03 -->|alerta por Telegram| D[DECE]
+    N08 & N02 & N03 --> PG[(PostgreSQL 17, base pulse)]
+    PG --> N04[04 Paneles: secretaría · DECE · docente]
 ```
 
-## Flujo n8n: `n8n/justificacion_faltas.json`
+**Regla de oro:** Moodle es la **fuente oficial** de alumnos, cursos y asistencia. La base
+`pulse` solo guarda lo que Moodle no tiene: solicitudes, check-ins, alertas, vínculos de
+Telegram y representantes.
 
-| # | Nodo | Tipo | Qué hace |
+## Flujo principal: justificación de una falta
+
+```mermaid
+sequenceDiagram
+    actor R as Representante (rep07)
+    participant B as 07 Bot Telegram
+    participant V as 08 Ventanilla
+    participant C as 01 Conector Moodle
+    participant G as OpenAI (gpt-4o-mini)
+    participant DB as Postgres (pulse)
+    actor T as Tutora (tutor9a)
+    participant M as Moodle
+
+    R->>B: "Mateo faltó miércoles, jueves y viernes por gripe" + foto
+    B->>V: POST /webhook/ventanilla
+    V->>DB: hijos del representante
+    V->>C: faltas sin justificar de esos hijos
+    V->>G: texto + foto + fecha de hoy + faltas reales
+    G-->>V: JSON por esquema
+    alt falta un dato o no cuadra con Moodle
+        V->>R: pregunta + lista de faltas registradas (no inventa)
+    else completa
+        V->>DB: solicitud SOL-0001 (pendiente) + sesiones a justificar
+        V->>R: confirmación con los datos extraídos
+        V->>T: foto + resumen + [✅ Aprobar] [❌ Rechazar]
+    end
+    T->>B: pulsa Aprobar
+    B->>V: POST /webhook/ventanilla/decision
+    V->>DB: ¿tutora registrada? ¿sigue pendiente?
+    V->>M: mod_attendance_update_user_status (A → E) por cada falta
+    V->>DB: estado = aprobada, moodle_ok
+    V->>T: edita el mensaje: "✅ APROBADA"
+    V->>R: notificación
+    V->>V: re-evalúa el riesgo del alumno (03)
+```
+
+## Componentes
+
+| Pieza | Tecnología | Contenedor / URL | Rol |
 |---|---|---|---|
-| 1 | Telegram Trigger | `telegramTrigger` | Recibe `message` y `callback_query` |
-| 2 | ¿Es botón? | `if` | Separa respuestas del tutor de mensajes nuevos |
-| 3 | Preparar mensaje | `code` | Normaliza texto, chat_id y foto (si hay) |
-| 4 | ¿Tiene foto? / Descargar foto | `if` + `telegram` | Descarga la imagen en la mayor resolución |
-| 5 | Construir petición LLM | `code` | Arma el cuerpo para la API de OpenAI (texto + imagen en data URL + esquema JSON) |
-| 6 | Clasificar y extraer (GPT-4o mini) | `httpRequest` | `POST /v1/chat/completions` con credencial OpenAI; si falla, el flujo sigue y pide reintentar |
-| 7 | Parsear respuesta | `code` | Lee el JSON; ante error o rechazo usa una respuesta segura |
-| 8 | Leer representantes / estudiantes / tutores | `googleSheets` | Carga la base sintética |
-| 9 | Validar contra la base | `code` | El representante debe estar registrado y el estudiante debe ser suyo; asigna tutor y genera `SOL-yyMMddHHmmss` |
-| 10 | ¿Justificación completa? | `if` | Si falta algo → **Pedir aclaración** (no se inventa nada) |
-| 11 | Registrar solicitud | `googleSheets` | Agrega fila en `solicitudes` con `estado = pendiente` |
-| 12 | Confirmar al representante | `telegram` | Mensaje de recibido con resumen |
-| 13 | Pedir aprobación al tutor | `telegram` | Mensaje con botones inline `aprobar:SOL-…` / `rechazar:SOL-…` |
-| 14 | Procesar decisión | `code` | Lee `callback_data` y quién pulsó |
-| 15 | Buscar solicitud + Validar decisión | `googleSheets` + `code` | Solo el tutor asignado y solo si sigue `pendiente` |
-| 16 | Actualizar estado | `googleSheets` | Cambia `estado`, `decidido_por`, `fecha_decision` |
-| 17 | Responder botón / Notificar representante / Notificar secretaría | `telegram` | Cierra el callback y avisa a todos |
+| Sistema del colegio | Moodle 5.3 (`erseco/alpine-moodle`) + plugin Attendance | `pulse-moodle` · http://localhost:8081 | Alumnos, roles, asistencia oficial |
+| Orquestación | n8n self-hosted | `pulse-n8n` · http://localhost:5679 | 8 flujos, paneles HTML, webhooks |
+| Base de datos | PostgreSQL 17 | `pulse-db` | Base `moodle` (de Moodle) y base `pulse` (nuestra) |
+| Canal | Telegram Bot API | — | Un solo bot para los 4 roles, por *polling* (`getUpdates`) |
+| IA | OpenAI `gpt-4o-mini` (respaldo `gpt-4o`) + `gpt-4o-mini-transcribe` | — | Extracción de solicitudes (texto + imagen/PDF), transcripción y análisis de voz |
+| Alerta opcional | Evolution API (WhatsApp) | externo | Copia de la alerta al teléfono del DECE |
 
-## Contrato de la IA
+Todo se levanta con `docker-compose.yml` y `setup.sh`.
 
-El LLM devuelve exactamente este JSON (forzado con Structured Outputs:
-`response_format` tipo `json_schema` con `strict: true`):
+## Integración con Moodle
+
+n8n llama a la **API REST oficial** con el token del servicio externo `eight_pulse`
+(creado por `moodle/bootstrap.php`), que solo habilita las funciones necesarias:
+
+| Para qué | Función |
+|---|---|
+| Buscar el curso | `core_course_get_courses_by_field` |
+| Usuarios y roles (alumno, tutor/a, DECE) | `core_enrol_get_enrolled_users`, `core_user_get_users_by_field` |
+| Leer la asistencia | `mod_attendance_get_sessions` |
+| Justificar (A → E) | `mod_attendance_update_user_status` |
+
+El flujo **01** es el único que conoce Moodle. Devuelve un formato común por alumno:
+`faltas`, `atrasos`, `faltasSeguidas` y `faltasDetalle` (con el `sessionid`). Cambiar Moodle
+por otro sistema académico es cambiar solo ese flujo.
+
+> `setup.sh` aplica un parche de una línea a Attendance: `update_user_status` no declaraba
+> `global $CFG` y fallaba al llamarse por web service.
+
+## Contrato de la IA (flujo 08)
+
+`gpt-4o-mini` responde con Structured Outputs (`response_format` tipo `json_schema`, `strict: true`) y `temperature: 0`. La foto va como imagen en base64 y un PDF como archivo:
 
 ```json
 {
@@ -67,31 +115,52 @@ El LLM devuelve exactamente este JSON (forzado con Structured Outputs:
 }
 ```
 
-Reglas del prompt: no inventar datos (usar `null`), fechas relativas ("ayer") se
-resuelven contra la fecha actual que n8n inyecta en el prompt.
+- El prompt recibe la **fecha de hoy** y las **faltas reales** del alumno para resolver
+  "ayer" o "el lunes".
+- Si un dato no aparece, la IA debe devolver `null`, y entonces n8n **pregunta**.
+- n8n valida contra Moodle: ¿el estudiante es hijo de quien escribe? ¿hay faltas en esas
+  fechas? Solo entonces crea la solicitud.
+- Si el modelo principal falla, se reintenta con `gpt-4o`. Si el modelo rechaza la solicitud o la respuesta llega cortada, no se registra nada y se pide reintentar.
 
-## Modelo de datos (Google Sheets)
+## Modelo de datos (base `pulse`)
 
-| Hoja | Columnas |
-|---|---|
-| `estudiantes` | `estudiante_id`, `nombre`, `curso`, `representante_id`, `tutor_id` |
-| `representantes` | `representante_id`, `nombre`, `telegram_chat_id`, `telefono` |
-| `tutores` | `tutor_id`, `nombre`, `curso`, `telegram_chat_id` |
-| `solicitudes` | `solicitud_id`, `fecha_registro`, `tipo`, `chat_id_representante`, `estudiante_id`, `estudiante_nombre`, `fecha_inicio`, `fecha_fin`, `motivo`, `tiene_certificado`, `tutor_chat_id`, `estado`, `decidido_por`, `fecha_decision` |
+| Tabla | Para qué | Columnas clave |
+|---|---|---|
+| `representantes` | Quién representa a qué alumno (una fila por hijo) | `usuario` (rep07), `nombre`, `telefono`, `moodle_userid` |
+| `solicitudes` | Ventanilla Única | `id` (→ `SOL-0001`), `rep_chat_id`, `moodle_userid`, `fecha_inicio`, `fecha_fin`, `motivo`, `tiene_certificado`, `certificado_file_id`, `sesiones` (JSONB), `estado`, `decidido_por`, `fecha_decision`, `moodle_ok` |
+| `checkins` | Nota de voz diaria del alumno | `moodle_userid`, `fecha`, `transcripcion`, `nivel_cefr`, `consejo`, `animo`, `energia`, `riesgo` |
+| `alertas` | Alertas al DECE | `moodle_userid`, `nivel` (rojo/naranja/amarillo), `motivo`, `pregunta`, `estado` |
+| `telegram_vinculos` | Chat de Telegram ↔ persona y rol | `chat_id`, `rol` (alumno/representante/tutor), `usuario`, `moodle_userid` |
+| `telegram_dece` | Chats que reciben las alertas | `chat_id`, `nombre` |
 
-Los CSV sintéticos están en [`data/`](../data/README.md).
+Esquema completo en [`db/init/`](../db/init). Datos sintéticos: [`data/README.md`](../data/README.md).
 
 ## Decisiones
 
-- **Telegram antes que WhatsApp:** API gratuita, botones inline y webhook sin
-  aprobación de Meta; ideal para 48 h. WhatsApp queda como evolución.
-- **Google Sheets antes que Supabase:** cero configuración y la secretaría ya la
-  entiende; el panel puede ser la misma hoja filtrada o una página simple.
-- **Salida estructurada en lugar de parsear texto libre:** evita errores de formato
-  y reduce alucinaciones al limitar los campos posibles.
+- **Moodle como fuente oficial**, no una hoja de cálculo: lo usan muchos colegios, es
+  software libre y tiene API pública. La justificación queda donde la institución ya la consulta.
+- **Telegram por *polling* (`getUpdates` cada 3 s):** no hace falta https, dominio ni túnel
+  para la demo. En producción se cambiaría a webhook.
+- **Un solo bot para todos los roles:** el rol se detecta al vincularse (tabla
+  `representantes` o rol en Moodle).
+- **OpenAI con esquema JSON estricto y modelo de respaldo:** salida predecible y tolerante a fallos.
+- **Voz en dos pasos (transcripción → análisis):** `gpt-4o-mini` no recibe audio, y las notas de
+  voz de Telegram (ogg/opus) sí las acepta el servicio de transcripción. El análisis de inglés se
+  hace sobre el texto, así que no evalúa la pronunciación.
+- **Flujos generados por código** (`tools/build-workflows.js`): los JSON se regeneran
+  igual siempre. Se editan en el generador, no a mano en n8n.
 
-## Seguridad
+## Seguridad y privacidad
 
-- Secretos solo en `.env` / credenciales de n8n; `.env` está en `.gitignore`.
-- Solo el `chat_id` del tutor asignado puede aprobar (validar en "Procesar decisión").
-- Datos 100 % sintéticos durante la hackatón.
+- Token de Moodle con **mínimo privilegio** (solo las funciones de la tabla de arriba).
+- Solo la **tutora registrada** puede decidir, y una solicitud **no se decide dos veces**.
+- Fotos y audios **no se guardan**: se procesan y se descartan (queda el `file_id` de Telegram).
+- El panel docente muestra **solo agregados**; el detalle de bienestar lo ve el DECE.
+- Secretos en `.env` (excluido por `.gitignore`). Las contraseñas de `docker-compose.yml`,
+  `db/credenciales-n8n.json` y los usuarios de Moodle son **solo para la demo local**.
+- **Solo datos sintéticos.**
+
+## Versión 1 (histórico)
+
+La primera versión (`n8n/justificacion_faltas.json`) usaba Google Sheets + OpenAI y
+necesitaba un túnel para el webhook de Telegram. La reemplazan los flujos **07** y **08**.

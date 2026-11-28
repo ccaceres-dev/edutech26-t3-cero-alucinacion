@@ -2,7 +2,7 @@
   "name": "04 · Paneles DECE, docente y secretaría",
   "nodes": [
     {
-      "id": "n23",
+      "id": "n27",
       "name": "GET /webhook/panel/dece",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -19,7 +19,7 @@
       "webhookId": "eight-pulse-panel-dece"
     },
     {
-      "id": "n24",
+      "id": "n28",
       "name": "Alertas recientes",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -41,7 +41,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "n25",
+      "id": "n29",
       "name": "HTML panel DECE",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -54,7 +54,7 @@
       ]
     },
     {
-      "id": "n26",
+      "id": "n30",
       "name": "Responder HTML DECE",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
@@ -78,7 +78,7 @@
       ]
     },
     {
-      "id": "n27",
+      "id": "n31",
       "name": "GET /webhook/panel/docente",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -95,7 +95,7 @@
       "webhookId": "eight-pulse-panel-docente"
     },
     {
-      "id": "n28",
+      "id": "n32",
       "name": "Resumen agregado del curso",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -116,7 +116,7 @@
       }
     },
     {
-      "id": "n29",
+      "id": "n33",
       "name": "HTML panel docente",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -129,7 +129,7 @@
       ]
     },
     {
-      "id": "n30",
+      "id": "n34",
       "name": "Responder HTML docente",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
@@ -153,7 +153,7 @@
       ]
     },
     {
-      "id": "n31",
+      "id": "n35",
       "name": "GET /webhook/panel/secretaria",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -170,7 +170,7 @@
       "webhookId": "eight-pulse-panel-secretaria"
     },
     {
-      "id": "n32",
+      "id": "n36",
       "name": "Solicitudes",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -192,7 +192,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "n33",
+      "id": "n37",
       "name": "HTML panel secretaría",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -205,7 +205,7 @@
       ]
     },
     {
-      "id": "n34",
+      "id": "n38",
       "name": "Responder HTML secretaría",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,

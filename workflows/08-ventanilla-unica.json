@@ -2,7 +2,7 @@
   "name": "08 · Ventanilla Única: justificación de faltas → Moodle",
   "nodes": [
     {
-      "id": "n77",
+      "id": "n81",
       "name": "POST /webhook/ventanilla",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -19,7 +19,7 @@
       "webhookId": "eight-pulse-ventanilla"
     },
     {
-      "id": "n78",
+      "id": "n82",
       "name": "Hijos del representante",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -43,7 +43,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "n79",
+      "id": "n83",
       "name": "Moodle: faltas del curso (conector 01)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -59,7 +59,7 @@
       ]
     },
     {
-      "id": "n80",
+      "id": "n84",
       "name": "¿Trae foto?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -93,7 +93,7 @@
       ]
     },
     {
-      "id": "n81",
+      "id": "n85",
       "name": "Telegram: ubicar foto",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -109,7 +109,7 @@
       ]
     },
     {
-      "id": "n82",
+      "id": "n86",
       "name": "Telegram: descargar foto",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -130,7 +130,7 @@
       ]
     },
     {
-      "id": "n83",
+      "id": "n87",
       "name": "Foto a base64 (no se guarda)",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -143,12 +143,12 @@
       ]
     },
     {
-      "id": "n84",
+      "id": "n88",
       "name": "Preparar extracción",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "parameters": {
-        "jsCode": "// Entrada: { chat_id, usuario (rep), nombre, texto, foto (file_id de Telegram) }\n// Modo simulado para pruebas sin IA: { ..., analisis: {...} }\nconst b = $('POST /webhook/ventanilla').first().json.body;\nconst reps = $('Hijos del representante').all().map(i => i.json).filter(r => r.moodle_userid);\nconst asis = $('Moodle: faltas del curso (conector 01)').first().json.alumnos || [];\nconst hijos = reps.map(r => {\n  const a = asis.find(x => x.alumno === Number(r.moodle_userid)) || {};\n  return { id: Number(r.moodle_userid), nombre: a.nombre || ('Alumno ' + r.moodle_userid), faltas: a.faltasDetalle || [] };\n});\nconst hoy = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);\nconst DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];\nconst diaDe = f => DIAS[new Date(f + 'T12:00:00Z').getUTCDay()];\nconst base = { chat_id: b.chat_id, rep_usuario: b.usuario, rep_nombre: reps[0]?.rep_nombre || b.nombre || null,\n  texto: b.texto || '', foto_file_id: b.foto || null, hijos, hoy };\n\nif (b.analisis) return [{ json: { ...base, modo: 'simulado', analisis: b.analisis } }];\n\nconst contexto = hijos.map(h => '- ' + h.nombre + ': faltas sin justificar el ' +\n  (h.faltas.map(f => diaDe(f.fecha) + ' ' + f.fecha).join(', ') || 'ninguna')).join('\\n');\nconst PROMPT = `Eres la Ventanilla Única de un colegio en Quito. Un representante (padre, madre o tutor legal)\nescribió por Telegram. Hoy es ${diaDe(hoy)} ${hoy} (zona America/Guayaquil).\n\nSus hijos/as en el colegio y las faltas que Moodle tiene registradas:\n${contexto}\n\nExtrae SOLO lo que el mensaje (y la imagen, si hay) dice. NO inventes nada:\n- tipo: \"justificacion\" (justificar una o varias faltas), \"certificado\" (pide un certificado),\n  \"pension\" (pregunta por pagos) u \"otro\".\n- estudiante_nombre: el nombre del hijo/a mencionado, o \"\" si no lo dice.\n- fecha_inicio / fecha_fin: YYYY-MM-DD. Resuelve fechas relativas (\"ayer\", \"el lunes\", \"esta semana\")\n  contra la fecha de hoy y las faltas registradas. \"\" si el mensaje no da ninguna pista de fecha.\n  Si es un solo día, fecha_fin = fecha_inicio.\n- motivo: motivo de la falta en pocas palabras (ej. \"gripe\", \"cita médica\", \"calamidad doméstica\"), o \"\".\n- tiene_certificado_medico: true solo si la imagen es un certificado médico o el mensaje dice que lo adjunta.\n- datos_faltantes: lista de lo que falta para tramitarla (\"estudiante\", \"fecha\", \"motivo\").\n- respuesta_sugerida: una frase corta y amable para el representante, en español.`;\n\nconst parts = [{ text: PROMPT }, { text: 'Mensaje del representante: ' + (b.texto || '(sin texto, solo adjunto)') }];\nif ($json.foto_b64) parts.push({ inlineData: { mimeType: $json.foto_mime, data: $json.foto_b64 } });\n\nconst S = (type, extra = {}) => ({ type, ...extra });\nconst gemini = {\n  contents: [{ role: 'user', parts }],\n  generationConfig: {\n    temperature: 0,\n    responseMimeType: 'application/json',\n    responseSchema: S('OBJECT', {\n      properties: {\n        tipo: S('STRING', { enum: ['justificacion', 'certificado', 'pension', 'otro'] }),\n        estudiante_nombre: S('STRING'), fecha_inicio: S('STRING'), fecha_fin: S('STRING'), motivo: S('STRING'),\n        tiene_certificado_medico: S('BOOLEAN'), datos_faltantes: S('ARRAY', { items: S('STRING') }),\n        respuesta_sugerida: S('STRING'),\n      },\n      required: ['tipo', 'estudiante_nombre', 'fecha_inicio', 'fecha_fin', 'motivo', 'tiene_certificado_medico', 'datos_faltantes', 'respuesta_sugerida'],\n    }),\n  },\n};\nreturn [{ json: { ...base, modo: 'gemini', gemini } }];"
+        "jsCode": "// Entrada: { chat_id, usuario (rep), nombre, texto, foto (file_id de Telegram) }\n// Modo simulado para pruebas sin IA: { ..., analisis: {...} }\nconst b = $('POST /webhook/ventanilla').first().json.body;\nconst reps = $('Hijos del representante').all().map(i => i.json).filter(r => r.moodle_userid);\nconst asis = $('Moodle: faltas del curso (conector 01)').first().json.alumnos || [];\nconst hijos = reps.map(r => {\n  const a = asis.find(x => x.alumno === Number(r.moodle_userid)) || {};\n  return { id: Number(r.moodle_userid), nombre: a.nombre || ('Alumno ' + r.moodle_userid), faltas: a.faltasDetalle || [] };\n});\nconst hoy = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);\nconst DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];\nconst diaDe = f => DIAS[new Date(f + 'T12:00:00Z').getUTCDay()];\nconst base = { chat_id: b.chat_id, rep_usuario: b.usuario, rep_nombre: reps[0]?.rep_nombre || b.nombre || null,\n  texto: b.texto || '', foto_file_id: b.foto || null, hijos, hoy };\n\nif (b.analisis) return [{ json: { ...base, modo: 'simulado', analisis: b.analisis } }];\n\nconst contexto = hijos.map(h => '- ' + h.nombre + ': faltas sin justificar el ' +\n  (h.faltas.map(f => diaDe(f.fecha) + ' ' + f.fecha).join(', ') || 'ninguna')).join('\\n');\nconst PROMPT = `Eres la Ventanilla Única de un colegio en Quito. Un representante (padre, madre o tutor legal)\nescribió por Telegram. Hoy es ${diaDe(hoy)} ${hoy} (zona America/Guayaquil).\n\nSus hijos/as en el colegio y las faltas que Moodle tiene registradas:\n${contexto}\n\nExtrae SOLO lo que el mensaje (y la imagen, si hay) dice. NO inventes nada:\n- tipo: \"justificacion\" (justificar una o varias faltas), \"certificado\" (pide un certificado),\n  \"pension\" (pregunta por pagos) u \"otro\".\n- estudiante_nombre: el nombre del hijo/a mencionado, o \"\" si no lo dice.\n- fecha_inicio / fecha_fin: YYYY-MM-DD. Resuelve fechas relativas (\"ayer\", \"el lunes\", \"esta semana\")\n  contra la fecha de hoy y las faltas registradas. \"\" si el mensaje no da ninguna pista de fecha.\n  Si es un solo día, fecha_fin = fecha_inicio.\n- motivo: motivo de la falta en pocas palabras (ej. \"gripe\", \"cita médica\", \"calamidad doméstica\"), o \"\".\n- tiene_certificado_medico: true solo si la imagen es un certificado médico o el mensaje dice que lo adjunta.\n- datos_faltantes: lista de lo que falta para tramitarla (\"estudiante\", \"fecha\", \"motivo\").\n- respuesta_sugerida: una frase corta y amable para el representante, en español.`;\n\nconst content = [{ type: 'text', text: 'Mensaje del representante: ' + (b.texto || '(sin texto, solo adjunto)') }];\nif ($json.foto_b64) {\n  const dataUrl = 'data:' + $json.foto_mime + ';base64,' + $json.foto_b64;\n  content.push($json.foto_mime === 'application/pdf'\n    ? { type: 'file', file: { filename: 'certificado.pdf', file_data: dataUrl } }\n    : { type: 'image_url', image_url: { url: dataUrl, detail: 'high' } });\n}\n\nconst schema = {\n  type: 'object',\n  properties: {\n    tipo: { type: 'string', enum: ['justificacion', 'certificado', 'pension', 'otro'] },\n    estudiante_nombre: { type: 'string' }, fecha_inicio: { type: 'string' }, fecha_fin: { type: 'string' },\n    motivo: { type: 'string' }, tiene_certificado_medico: { type: 'boolean' },\n    datos_faltantes: { type: 'array', items: { type: 'string' } }, respuesta_sugerida: { type: 'string' },\n  },\n  required: ['tipo', 'estudiante_nombre', 'fecha_inicio', 'fecha_fin', 'motivo', 'tiene_certificado_medico', 'datos_faltantes', 'respuesta_sugerida'],\n  additionalProperties: false,\n};\nconst openai = {\n  temperature: 0,\n  response_format: { type: 'json_schema', json_schema: { name: 'solicitud_ventanilla', strict: true, schema } },\n  messages: [{ role: 'system', content: PROMPT }, { role: 'user', content }],\n};\nreturn [{ json: { ...base, modo: 'openai', openai } }];"
       },
       "position": [
         1680,
@@ -156,8 +156,8 @@
       ]
     },
     {
-      "id": "n85",
-      "name": "¿Usar Gemini? ",
+      "id": "n89",
+      "name": "¿Usar OpenAI?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "parameters": {
@@ -171,7 +171,7 @@
           "conditions": [
             {
               "id": "c1",
-              "leftValue": "={{ $json.modo === 'gemini' }}",
+              "leftValue": "={{ $json.modo === 'openai' }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -190,25 +190,25 @@
       ]
     },
     {
-      "id": "n86",
-      "name": "Gemini: extraer datos",
+      "id": "n90",
+      "name": "OpenAI: extraer datos",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "parameters": {
         "method": "POST",
-        "url": "={{ 'https://generativelanguage.googleapis.com/v1beta/models/' + ($env.GEMINI_MODEL || 'gemini-3.5-flash-lite') + ':generateContent' }}",
+        "url": "https://api.openai.com/v1/chat/completions",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
             {
-              "name": "x-goog-api-key",
-              "value": "={{ $env.GEMINI_API_KEY }}"
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.OPENAI_API_KEY }}"
             }
           ]
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($('Preparar extracción').first().json.gemini) }}",
+        "jsonBody": "={{ JSON.stringify({ ...$('Preparar extracción').first().json.openai, model: ($env.OPENAI_MODEL || 'gpt-4o-mini') }) }}",
         "options": {
           "timeout": 45000
         }
@@ -220,8 +220,8 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n87",
-      "name": "¿Falló el principal? ",
+      "id": "n91",
+      "name": "¿Falló el principal?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "parameters": {
@@ -235,7 +235,7 @@
           "conditions": [
             {
               "id": "c1",
-              "leftValue": "={{ !$json.candidates }}",
+              "leftValue": "={{ !$json.choices }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -254,25 +254,25 @@
       ]
     },
     {
-      "id": "n88",
-      "name": "Gemini: respaldo",
+      "id": "n92",
+      "name": "OpenAI: respaldo",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "parameters": {
         "method": "POST",
-        "url": "={{ 'https://generativelanguage.googleapis.com/v1beta/models/' + ($env.GEMINI_MODEL_RESPALDO || 'gemini-3.6-flash') + ':generateContent' }}",
+        "url": "https://api.openai.com/v1/chat/completions",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
             {
-              "name": "x-goog-api-key",
-              "value": "={{ $env.GEMINI_API_KEY }}"
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.OPENAI_API_KEY }}"
             }
           ]
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($('Preparar extracción').first().json.gemini) }}",
+        "jsonBody": "={{ JSON.stringify({ ...$('Preparar extracción').first().json.openai, model: ($env.OPENAI_MODEL_RESPALDO || 'gpt-4o') }) }}",
         "options": {
           "timeout": 45000
         }
@@ -284,12 +284,12 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n89",
+      "id": "n93",
       "name": "Validar solicitud (cero alucinación)",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "parameters": {
-        "jsCode": "// La IA propone; aquí se valida contra Moodle. Si falta algo, se pregunta: no se inventa.\nconst p = $('Preparar extracción').first().json;\nlet a = null;\nif (p.modo === 'simulado') a = p.analisis;\nelse { try { a = JSON.parse($json.candidates?.[0]?.content?.parts?.map(x => x.text).join('') || ''); } catch {} }\n\nconst DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];\nconst fmt = f => { const d = new Date(f + 'T12:00:00Z'); return DIAS[d.getUTCDay()] + ' ' + d.getUTCDate() + '/' + (d.getUTCMonth() + 1); };\nconst norm = s => String(s || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase();\nconst out = (respuesta, extra = {}) => [{ json: { accion: 'responder', chat_id: p.chat_id, respuesta, analisis: a, ...extra } }];\n\nif (!a) return out('😕 No pude procesar tu mensaje en este momento. Intenta otra vez en unos minutos, por favor.');\nif (!p.hijos.length) return out('No encuentro estudiantes asociados a tu usuario. Comunícate con secretaría, por favor.');\nif (a.tipo !== 'justificacion') return out(a.tipo === 'otro'\n  ? (a.respuesta_sugerida || 'Por aquí puedo ayudarte a justificar faltas. Cuéntame qué día faltó tu hijo/a y por qué.')\n  : 'Por ahora por este canal solo tramito justificaciones de faltas. Para ' + (a.tipo === 'pension' ? 'pensiones' : 'certificados') + ', comunícate con secretaría.');\n\n// ¿De qué hijo/a? Debe ser uno de los suyos en Moodle\nconst n = norm(a.estudiante_nombre);\nlet hijo = n ? p.hijos.find(h => n.includes(norm(h.nombre).split(' ')[0])) : null;\nif (!hijo && p.hijos.length === 1) hijo = p.hijos[0];\nif (!hijo) return out('¿De cuál de tus hijos/as es la justificación: ' + p.hijos.map(h => h.nombre.split(' ')[0]).join(' o ') + '? Escríbeme de nuevo con su nombre, la fecha y el motivo.');\nconst nom = hijo.nombre.split(' ')[0];\n\nconst pend = hijo.faltas;\nif (!pend.length) return out('✅ ' + hijo.nombre + ' no tiene faltas sin justificar en el sistema. No hace falta hacer nada. 🙂');\nconst lista = pend.map(f => fmt(f.fecha)).join(', ');\nif (!a.fecha_inicio) return out('📅 ¿Qué día(s) faltó ' + nom + '? En el sistema tiene faltas sin justificar el ' + lista + '.\\nEscríbeme de nuevo con la fecha y el motivo.');\nif (!a.motivo) return out('📝 ¿Cuál fue el motivo de la falta de ' + nom + '? Escríbeme de nuevo con la fecha y el motivo (ej. \"faltó el ' + fmt(pend[0].fecha) + ' por gripe\").');\n\nconst fi = a.fecha_inicio, ff = a.fecha_fin || a.fecha_inicio;\nconst ses = pend.filter(f => f.fecha >= fi && f.fecha <= ff);\nif (!ses.length) return out('🤔 No encuentro faltas sin justificar de ' + nom + ' ' + (fi === ff ? 'el ' + fmt(fi) : 'entre el ' + fmt(fi) + ' y el ' + fmt(ff)) +\n  '. En el sistema tiene faltas el ' + lista + '. ¿Me confirmas la fecha?');\n\nreturn [{ json: { accion: 'crear', chat_id: p.chat_id, rep_usuario: p.rep_usuario, rep_nombre: p.rep_nombre,\n  moodle_userid: hijo.id, alumno: hijo.nombre, fecha_inicio: ses[0].fecha, fecha_fin: ses[ses.length - 1].fecha,\n  motivo: a.motivo, tiene_certificado: !!a.tiene_certificado_medico, certificado_file_id: p.foto_file_id,\n  sesiones: ses, fechas_txt: ses.map(f => fmt(f.fecha)).join(', '), mensaje_original: p.texto, analisis: a } }];"
+        "jsCode": "// La IA propone; aquí se valida contra Moodle. Si falta algo, se pregunta: no se inventa.\nconst p = $('Preparar extracción').first().json;\nlet a = null;\nif (p.modo === 'simulado') a = p.analisis;\nelse {\n  const msg = $json.choices?.[0]?.message;\n  // Sin datos si hubo error, rechazo del modelo o respuesta cortada: se le pide reintentar\n  if (msg && !msg.refusal && $json.choices[0].finish_reason === 'stop') { try { a = JSON.parse(msg.content || ''); } catch {} }\n}\n\nconst DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];\nconst fmt = f => { const d = new Date(f + 'T12:00:00Z'); return DIAS[d.getUTCDay()] + ' ' + d.getUTCDate() + '/' + (d.getUTCMonth() + 1); };\nconst norm = s => String(s || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase();\nconst out = (respuesta, extra = {}) => [{ json: { accion: 'responder', chat_id: p.chat_id, respuesta, analisis: a, ...extra } }];\n\nif (!a) return out('😕 No pude procesar tu mensaje en este momento. Intenta otra vez en unos minutos, por favor.');\nif (!p.hijos.length) return out('No encuentro estudiantes asociados a tu usuario. Comunícate con secretaría, por favor.');\nif (a.tipo !== 'justificacion') return out(a.tipo === 'otro'\n  ? (a.respuesta_sugerida || 'Por aquí puedo ayudarte a justificar faltas. Cuéntame qué día faltó tu hijo/a y por qué.')\n  : 'Por ahora por este canal solo tramito justificaciones de faltas. Para ' + (a.tipo === 'pension' ? 'pensiones' : 'certificados') + ', comunícate con secretaría.');\n\n// ¿De qué hijo/a? Debe ser uno de los suyos en Moodle\nconst n = norm(a.estudiante_nombre);\nlet hijo = n ? p.hijos.find(h => n.includes(norm(h.nombre).split(' ')[0])) : null;\nif (!hijo && p.hijos.length === 1) hijo = p.hijos[0];\nif (!hijo) return out('¿De cuál de tus hijos/as es la justificación: ' + p.hijos.map(h => h.nombre.split(' ')[0]).join(' o ') + '? Escríbeme de nuevo con su nombre, la fecha y el motivo.');\nconst nom = hijo.nombre.split(' ')[0];\n\nconst pend = hijo.faltas;\nif (!pend.length) return out('✅ ' + hijo.nombre + ' no tiene faltas sin justificar en el sistema. No hace falta hacer nada. 🙂');\nconst lista = pend.map(f => fmt(f.fecha)).join(', ');\nif (!a.fecha_inicio) return out('📅 ¿Qué día(s) faltó ' + nom + '? En el sistema tiene faltas sin justificar el ' + lista + '.\\nEscríbeme de nuevo con la fecha y el motivo.');\nif (!a.motivo) return out('📝 ¿Cuál fue el motivo de la falta de ' + nom + '? Escríbeme de nuevo con la fecha y el motivo (ej. \"faltó el ' + fmt(pend[0].fecha) + ' por gripe\").');\n\nconst fi = a.fecha_inicio, ff = a.fecha_fin || a.fecha_inicio;\nconst ses = pend.filter(f => f.fecha >= fi && f.fecha <= ff);\nif (!ses.length) return out('🤔 No encuentro faltas sin justificar de ' + nom + ' ' + (fi === ff ? 'el ' + fmt(fi) : 'entre el ' + fmt(fi) + ' y el ' + fmt(ff)) +\n  '. En el sistema tiene faltas el ' + lista + '. ¿Me confirmas la fecha?');\n\nreturn [{ json: { accion: 'crear', chat_id: p.chat_id, rep_usuario: p.rep_usuario, rep_nombre: p.rep_nombre,\n  moodle_userid: hijo.id, alumno: hijo.nombre, fecha_inicio: ses[0].fecha, fecha_fin: ses[ses.length - 1].fecha,\n  motivo: a.motivo, tiene_certificado: !!a.tiene_certificado_medico, certificado_file_id: p.foto_file_id,\n  sesiones: ses, fechas_txt: ses.map(f => fmt(f.fecha)).join(', '), mensaje_original: p.texto, analisis: a } }];"
       },
       "position": [
         2880,
@@ -297,7 +297,7 @@
       ]
     },
     {
-      "id": "n90",
+      "id": "n94",
       "name": "¿Crear solicitud?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -331,7 +331,7 @@
       ]
     },
     {
-      "id": "n91",
+      "id": "n95",
       "name": "Guardar solicitud",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -354,7 +354,7 @@
       }
     },
     {
-      "id": "n92",
+      "id": "n96",
       "name": "Tutores (Telegram)",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -376,7 +376,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "n93",
+      "id": "n97",
       "name": "Mensajes: representante y tutor",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -389,7 +389,7 @@
       ]
     },
     {
-      "id": "n94",
+      "id": "n98",
       "name": "Mensaje al representante",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -402,7 +402,7 @@
       ]
     },
     {
-      "id": "n95",
+      "id": "n99",
       "name": "Telegram: enviar",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -423,7 +423,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n96",
+      "id": "n100",
       "name": "Resultado",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -436,7 +436,7 @@
       ]
     },
     {
-      "id": "n97",
+      "id": "n101",
       "name": "POST /webhook/ventanilla/decision",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -453,7 +453,7 @@
       "webhookId": "eight-pulse-ventanilla-decision"
     },
     {
-      "id": "n98",
+      "id": "n102",
       "name": "Leer decisión",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -466,7 +466,7 @@
       ]
     },
     {
-      "id": "n99",
+      "id": "n103",
       "name": "Solicitud + tutor",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -490,7 +490,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "n100",
+      "id": "n104",
       "name": "Validar decisión",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -503,7 +503,7 @@
       ]
     },
     {
-      "id": "n101",
+      "id": "n105",
       "name": "¿Decisión válida?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -537,7 +537,7 @@
       ]
     },
     {
-      "id": "n102",
+      "id": "n106",
       "name": "Aviso al tutor",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -550,7 +550,7 @@
       ]
     },
     {
-      "id": "n103",
+      "id": "n107",
       "name": "¿Aprobar?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -584,7 +584,7 @@
       ]
     },
     {
-      "id": "n104",
+      "id": "n108",
       "name": "Una falta por item",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -597,7 +597,7 @@
       ]
     },
     {
-      "id": "n105",
+      "id": "n109",
       "name": "Moodle: marcar falta como justificada (E)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -656,7 +656,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n106",
+      "id": "n110",
       "name": "¿Moodle OK?",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -669,7 +669,7 @@
       ]
     },
     {
-      "id": "n107",
+      "id": "n111",
       "name": "Actualizar solicitud",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -692,7 +692,7 @@
       }
     },
     {
-      "id": "n108",
+      "id": "n112",
       "name": "Notificar a todos",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -705,7 +705,7 @@
       ]
     },
     {
-      "id": "n109",
+      "id": "n113",
       "name": "Telegram: avisos de la decisión",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -726,7 +726,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n111",
+      "id": "n115",
       "name": "Re-evaluar riesgo (03)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -748,7 +748,7 @@
       "executeOnce": true
     },
     {
-      "id": "n110",
+      "id": "n114",
       "name": "Resultado de la decisión",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -850,18 +850,18 @@
       "main": [
         [
           {
-            "node": "¿Usar Gemini? ",
+            "node": "¿Usar OpenAI?",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "¿Usar Gemini? ": {
+    "¿Usar OpenAI?": {
       "main": [
         [
           {
-            "node": "Gemini: extraer datos",
+            "node": "OpenAI: extraer datos",
             "type": "main",
             "index": 0
           }
@@ -875,22 +875,22 @@
         ]
       ]
     },
-    "Gemini: extraer datos": {
+    "OpenAI: extraer datos": {
       "main": [
         [
           {
-            "node": "¿Falló el principal? ",
+            "node": "¿Falló el principal?",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "¿Falló el principal? ": {
+    "¿Falló el principal?": {
       "main": [
         [
           {
-            "node": "Gemini: respaldo",
+            "node": "OpenAI: respaldo",
             "type": "main",
             "index": 0
           }
@@ -904,7 +904,7 @@
         ]
       ]
     },
-    "Gemini: respaldo": {
+    "OpenAI: respaldo": {
       "main": [
         [
           {

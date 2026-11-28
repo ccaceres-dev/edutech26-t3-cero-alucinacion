@@ -1,5 +1,5 @@
 {
-  "name": "02 · Check-in de voz (Gemini)",
+  "name": "02 · Check-in de voz (OpenAI)",
   "nodes": [
     {
       "id": "n1",
@@ -24,7 +24,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "parameters": {
-        "jsCode": "// Entrada (JSON):\n//   moodle_userid  (obligatorio) id del alumno en Moodle\n//   nombre         (opcional)\n//   audio_base64 + mime  → se analiza con Gemini (el audio NO se guarda)\n//   texto                → alternativa sin audio (también va a Gemini)\n//   analisis             → modo simulado/respaldo: se salta Gemini (demo sin internet)\nconst b = $json.body || {};\nif (!b.moodle_userid) throw new Error('Falta moodle_userid');\n\nif (b.analisis) return [{ json: { ...b, modo: 'simulado' } }];\n\nconst PROMPT = `Eres el asistente del ritual matutino de un colegio bilingüe en Quito.\nUn alumno de 12 a 17 años respondió en voz alta: \"How are you feeling today, and why?\".\nPuede haber respondido en inglés o en español.\n\nDevuelve SOLO el JSON pedido:\n- transcripcion: lo que dijo, literal.\n- idioma: \"en\" o \"es\".\n- nivel_cefr: nivel estimado de inglés (A1, A2, B1, B2, C1). Si habló en español, \"NA\".\n- consejo: UN consejo corto y amable para mejorar su inglés, a su nivel, en inglés simple,\n  seguido de la traducción al español entre paréntesis. Empieza reconociendo algo que hizo bien.\n- error_comun: etiqueta corta del error principal (ej. \"past simple\", \"subject-verb agreement\",\n  \"pronunciation: th\"). \"ninguno\" si no hay.\n- animo: 1 (muy mal) a 5 (muy bien), según lo que dice y cómo lo dice.\n- energia: 1 a 5.\n- riesgo: \"palabra_riesgo\" si menciona autolesión, ideas de muerte, acoso/bullying,\n  violencia o maltrato en casa, abuso, o que alguien le hace daño. Si no, \"ninguno\".\n- frase_riesgo: la frase exacta que motivó el riesgo, o \"\".\nNo diagnostiques. No inventes. Si el audio no se entiende, transcripcion = \"\" y animo = 3.`;\n\nconst parts = [{ text: PROMPT }];\nif (b.audio_base64) parts.push({ inlineData: { mimeType: b.mime || 'audio/ogg', data: b.audio_base64 } });\nelse if (b.texto) parts.push({ text: 'Respuesta del alumno (texto): ' + b.texto });\nelse throw new Error('Envía audio_base64, texto o analisis');\n\nconst S = (type, extra = {}) => ({ type, ...extra });\nconst gemini = {\n  contents: [{ role: 'user', parts }],\n  generationConfig: {\n    temperature: 0.2,\n    responseMimeType: 'application/json',\n    responseSchema: S('OBJECT', {\n      properties: {\n        transcripcion: S('STRING'), idioma: S('STRING', { enum: ['en', 'es'] }),\n        nivel_cefr: S('STRING', { enum: ['A1', 'A2', 'B1', 'B2', 'C1', 'NA'] }),\n        consejo: S('STRING'), error_comun: S('STRING'),\n        animo: S('INTEGER'), energia: S('INTEGER'),\n        riesgo: S('STRING', { enum: ['ninguno', 'palabra_riesgo'] }), frase_riesgo: S('STRING'),\n      },\n      required: ['transcripcion', 'idioma', 'nivel_cefr', 'consejo', 'error_comun', 'animo', 'energia', 'riesgo', 'frase_riesgo'],\n    }),\n  },\n};\n// Importante: no reenviamos el audio a ningún otro nodo ni lo guardamos.\nreturn [{ json: { moodle_userid: b.moodle_userid, nombre: b.nombre || null, curso: b.curso || '9A-2026', modo: 'gemini', gemini } }];"
+        "jsCode": "// Entrada (JSON):\n//   moodle_userid  (obligatorio) id del alumno en Moodle\n//   nombre         (opcional)\n//   audio_base64 + mime  → se transcribe y se analiza con OpenAI (el audio NO se guarda)\n//   texto                → alternativa sin audio (va directo al análisis)\n//   analisis             → modo simulado/respaldo: se salta la IA (demo sin internet)\nconst b = $json.body || {};\nif (!b.moodle_userid) throw new Error('Falta moodle_userid');\n\nif (b.analisis) return [{ json: { ...b, modo: 'simulado' } }];\nif (!b.audio_base64 && !b.texto) throw new Error('Envía audio_base64, texto o analisis');\n\nreturn [{ json: {\n  moodle_userid: b.moodle_userid, nombre: b.nombre || null, curso: b.curso || '9A-2026', modo: 'openai',\n  audio_base64: b.audio_base64 || null, mime: b.mime || 'audio/ogg', texto: b.texto || '',\n} }];"
       },
       "position": [
         240,
@@ -33,7 +33,7 @@
     },
     {
       "id": "n3",
-      "name": "¿Usar Gemini?",
+      "name": "¿Usar OpenAI?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "parameters": {
@@ -47,7 +47,7 @@
           "conditions": [
             {
               "id": "c1",
-              "leftValue": "={{ $json.modo === 'gemini' }}",
+              "leftValue": "={{ $json.modo === 'openai' }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -67,36 +67,139 @@
     },
     {
       "id": "n4",
-      "name": "Gemini: modelo principal",
+      "name": "¿Trae audio?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ !!$json.audio_base64 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "id": "n5",
+      "name": "Audio a archivo (no se guarda)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// OpenAI deduce el formato por la extensión: Telegram manda ogg/opus y la app web, webm.\nconst mime = String($json.mime || 'audio/ogg').split(';')[0].trim();\nconst EXT = { 'audio/ogg': 'ogg', 'audio/oga': 'ogg', 'audio/opus': 'ogg', 'audio/webm': 'webm', 'video/webm': 'webm',\n  'audio/mp4': 'm4a', 'audio/m4a': 'm4a', 'audio/x-m4a': 'm4a', 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/wav': 'wav', 'audio/x-wav': 'wav' };\nconst ext = EXT[mime] || 'ogg';\nconst binary = await this.helpers.prepareBinaryData(Buffer.from($json.audio_base64, 'base64'), 'nota.' + ext, mime);\nreturn [{ json: {}, binary: { audio: binary } }];"
+      },
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "id": "n6",
+      "name": "OpenAI: transcribir audio",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "parameters": {
         "method": "POST",
-        "url": "={{ 'https://generativelanguage.googleapis.com/v1beta/models/' + ($env.GEMINI_MODEL || 'gemini-3.5-flash-lite') + ':generateContent' }}",
+        "url": "https://api.openai.com/v1/audio/transcriptions",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
             {
-              "name": "x-goog-api-key",
-              "value": "={{ $env.GEMINI_API_KEY }}"
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.OPENAI_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "audio"
+            },
+            {
+              "name": "model",
+              "value": "={{ $env.OPENAI_MODEL_TRANSCRIPCION || 'gpt-4o-mini-transcribe' }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "position": [
+        1200,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 2
+    },
+    {
+      "id": "n7",
+      "name": "Armar análisis",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Llega la transcripción ({ text }) o, sin audio, el texto que mandó el alumno.\nconst prev = $('Preparar análisis').first().json;\nconst texto = String($json.text ?? prev.texto ?? '').trim();\n\nconst PROMPT = `Eres el asistente del ritual matutino de un colegio bilingüe en Quito.\nUn alumno de 12 a 17 años respondió en voz alta: \"How are you feeling today, and why?\".\nPuede haber respondido en inglés o en español. Recibes la TRANSCRIPCIÓN de lo que dijo\n(no el audio), así que no evalúes la pronunciación.\n\nDevuelve SOLO el JSON pedido:\n- transcripcion: la transcripción recibida, sin cambios.\n- idioma: \"en\" o \"es\".\n- nivel_cefr: nivel estimado de inglés (A1, A2, B1, B2, C1). Si habló en español, \"NA\".\n- consejo: UN consejo corto y amable para mejorar su inglés, a su nivel, en inglés simple,\n  seguido de la traducción al español entre paréntesis. Empieza reconociendo algo que hizo bien.\n- error_comun: etiqueta corta del error principal de gramática o vocabulario (ej. \"past simple\",\n  \"subject-verb agreement\"). \"ninguno\" si no hay.\n- animo: 1 (muy mal) a 5 (muy bien), según lo que dice.\n- energia: 1 a 5.\n- riesgo: \"palabra_riesgo\" si menciona autolesión, ideas de muerte, acoso/bullying,\n  violencia o maltrato en casa, abuso, o que alguien le hace daño. Si no, \"ninguno\".\n- frase_riesgo: la frase exacta que motivó el riesgo, o \"\".\nNo diagnostiques. No inventes. Si la transcripción está vacía o no se entiende, transcripcion = \"\" y animo = 3.`;\n\nconst schema = {\n  type: 'object',\n  properties: {\n    transcripcion: { type: 'string' },\n    idioma: { type: 'string', enum: ['en', 'es'] },\n    nivel_cefr: { type: 'string', enum: ['A1', 'A2', 'B1', 'B2', 'C1', 'NA'] },\n    consejo: { type: 'string' },\n    error_comun: { type: 'string' },\n    animo: { type: 'integer' },\n    energia: { type: 'integer' },\n    riesgo: { type: 'string', enum: ['ninguno', 'palabra_riesgo'] },\n    frase_riesgo: { type: 'string' },\n  },\n  required: ['transcripcion', 'idioma', 'nivel_cefr', 'consejo', 'error_comun', 'animo', 'energia', 'riesgo', 'frase_riesgo'],\n  additionalProperties: false,\n};\n\nconst openai = {\n  temperature: 0.2,\n  response_format: { type: 'json_schema', json_schema: { name: 'checkin', strict: true, schema } },\n  messages: [\n    { role: 'system', content: PROMPT },\n    { role: 'user', content: 'Transcripción del alumno: ' + (texto || '(vacía)') },\n  ],\n};\n// Importante: el audio no se reenvía a ningún otro nodo ni se guarda.\nreturn [{ json: { moodle_userid: prev.moodle_userid, nombre: prev.nombre, curso: prev.curso, texto, openai } }];"
+      },
+      "position": [
+        1440,
+        0
+      ]
+    },
+    {
+      "id": "n8",
+      "name": "OpenAI: modelo principal",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.OPENAI_API_KEY }}"
             }
           ]
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($('Preparar análisis').first().json.gemini) }}",
+        "jsonBody": "={{ JSON.stringify({ ...$('Armar análisis').first().json.openai, model: ($env.OPENAI_MODEL || 'gpt-4o-mini') }) }}",
         "options": {
           "timeout": 30000
         }
       },
       "position": [
-        720,
+        1680,
         0
       ],
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n5",
+      "id": "n9",
       "name": "¿Falló el principal?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -111,7 +214,7 @@
           "conditions": [
             {
               "id": "c1",
-              "leftValue": "={{ !$json.candidates }}",
+              "leftValue": "={{ !$json.choices }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -125,56 +228,56 @@
         "options": {}
       },
       "position": [
-        960,
+        1920,
         0
       ]
     },
     {
-      "id": "n6",
-      "name": "Gemini: modelo de respaldo",
+      "id": "n10",
+      "name": "OpenAI: modelo de respaldo",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "parameters": {
         "method": "POST",
-        "url": "={{ 'https://generativelanguage.googleapis.com/v1beta/models/' + ($env.GEMINI_MODEL_RESPALDO || 'gemini-3.6-flash') + ':generateContent' }}",
+        "url": "https://api.openai.com/v1/chat/completions",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
             {
-              "name": "x-goog-api-key",
-              "value": "={{ $env.GEMINI_API_KEY }}"
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.OPENAI_API_KEY }}"
             }
           ]
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($('Preparar análisis').first().json.gemini) }}",
+        "jsonBody": "={{ JSON.stringify({ ...$('Armar análisis').first().json.openai, model: ($env.OPENAI_MODEL_RESPALDO || 'gpt-4o') }) }}",
         "options": {
           "timeout": 30000
         }
       },
       "position": [
-        1200,
+        2160,
         0
       ],
       "retryOnFail": true,
       "maxTries": 2
     },
     {
-      "id": "n7",
-      "name": "Leer respuesta de Gemini",
+      "id": "n11",
+      "name": "Leer respuesta de OpenAI",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "parameters": {
-        "jsCode": "const prev = $('Preparar análisis').first().json;\nconst txt = $json.candidates?.[0]?.content?.parts?.map(p => p.text).join('') || '{}';\nlet analisis;\ntry { analisis = JSON.parse(txt); } catch { throw new Error('Gemini no devolvió JSON: ' + txt.slice(0, 200)); }\nreturn [{ json: { moodle_userid: prev.moodle_userid, nombre: prev.nombre, curso: prev.curso, analisis } }];"
+        "jsCode": "const prev = $('Armar análisis').first().json;\nconst msg = $json.choices?.[0]?.message || {};\nif (msg.refusal) throw new Error('OpenAI rechazó la solicitud: ' + msg.refusal);\nconst txt = msg.content || '{}';\nlet analisis;\ntry { analisis = JSON.parse(txt); } catch { throw new Error('OpenAI no devolvió JSON: ' + txt.slice(0, 200)); }\n// La transcripción oficial es la del servicio de transcripción, no la que reescriba el modelo\nif (prev.texto) analisis.transcripcion = prev.texto;\nreturn [{ json: { moodle_userid: prev.moodle_userid, nombre: prev.nombre, curso: prev.curso, analisis } }];"
       },
       "position": [
-        1440,
+        2400,
         0
       ]
     },
     {
-      "id": "n8",
+      "id": "n12",
       "name": "Normalizar + red de seguridad",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -182,12 +285,12 @@
         "jsCode": "const j = $json;\nconst a = j.analisis || {};\nconst clamp = (v, d = 3) => Math.min(5, Math.max(1, Math.round(Number(v) || d)));\n\n// Red de seguridad: aunque la IA no lo marque, ciertas palabras SIEMPRE escalan al DECE.\nconst RIESGO = /(suicid|matarme|me quiero morir|no quiero vivir|hacerme daño|cortarme|kill myself|want to die|hurt myself|self[- ]harm|me pegan|me golpea|abus|bullying|me molestan todos|acoso|they hit me|nobody likes me)/i;\nconst texto = a.transcripcion || '';\nconst riesgo = (a.riesgo === 'palabra_riesgo' || RIESGO.test(texto)) ? 'palabra_riesgo' : 'ninguno';\n\nreturn [{ json: {\n  moodle_userid: Number(j.moodle_userid),\n  nombre: j.nombre || null,\n  curso: j.curso || '9A-2026',\n  idioma: a.idioma === 'es' ? 'es' : 'en',\n  transcripcion: texto,\n  nivel_cefr: a.nivel_cefr || 'NA',\n  consejo: a.consejo || '',\n  error_comun: a.error_comun || 'ninguno',\n  animo: clamp(a.animo),\n  energia: clamp(a.energia),\n  riesgo,\n  frase_riesgo: a.frase_riesgo || (riesgo !== 'ninguno' ? (texto.match(RIESGO) || [''])[0] : ''),\n} }];"
       },
       "position": [
-        1680,
+        2640,
         0
       ]
     },
     {
-      "id": "n9",
+      "id": "n13",
       "name": "Guardar check-in",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -199,7 +302,7 @@
         }
       },
       "position": [
-        1920,
+        2880,
         0
       ],
       "credentials": {
@@ -210,7 +313,7 @@
       }
     },
     {
-      "id": "n10",
+      "id": "n14",
       "name": "Evaluar riesgo",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -225,12 +328,12 @@
         }
       },
       "position": [
-        2160,
+        3120,
         0
       ]
     },
     {
-      "id": "n11",
+      "id": "n15",
       "name": "Responder al alumno",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
@@ -240,7 +343,7 @@
         "options": {}
       },
       "position": [
-        2400,
+        3360,
         0
       ]
     }
@@ -261,18 +364,18 @@
       "main": [
         [
           {
-            "node": "¿Usar Gemini?",
+            "node": "¿Usar OpenAI?",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "¿Usar Gemini?": {
+    "¿Usar OpenAI?": {
       "main": [
         [
           {
-            "node": "Gemini: modelo principal",
+            "node": "¿Trae audio?",
             "type": "main",
             "index": 0
           }
@@ -286,7 +389,58 @@
         ]
       ]
     },
-    "Gemini: modelo principal": {
+    "¿Trae audio?": {
+      "main": [
+        [
+          {
+            "node": "Audio a archivo (no se guarda)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Armar análisis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audio a archivo (no se guarda)": {
+      "main": [
+        [
+          {
+            "node": "OpenAI: transcribir audio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI: transcribir audio": {
+      "main": [
+        [
+          {
+            "node": "Armar análisis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar análisis": {
+      "main": [
+        [
+          {
+            "node": "OpenAI: modelo principal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI: modelo principal": {
       "main": [
         [
           {
@@ -301,32 +455,32 @@
       "main": [
         [
           {
-            "node": "Gemini: modelo de respaldo",
+            "node": "OpenAI: modelo de respaldo",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Leer respuesta de Gemini",
+            "node": "Leer respuesta de OpenAI",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Gemini: modelo de respaldo": {
+    "OpenAI: modelo de respaldo": {
       "main": [
         [
           {
-            "node": "Leer respuesta de Gemini",
+            "node": "Leer respuesta de OpenAI",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Leer respuesta de Gemini": {
+    "Leer respuesta de OpenAI": {
       "main": [
         [
           {

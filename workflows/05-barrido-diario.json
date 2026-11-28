@@ -2,7 +2,7 @@
   "name": "05 · Barrido diario de riesgo",
   "nodes": [
     {
-      "id": "n39",
+      "id": "n43",
       "name": "Lunes a viernes 10:00",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
@@ -22,7 +22,7 @@
       ]
     },
     {
-      "id": "n40",
+      "id": "n44",
       "name": "POST /webhook/barrido",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -39,7 +39,7 @@
       "webhookId": "eight-pulse-barrido"
     },
     {
-      "id": "n41",
+      "id": "n45",
       "name": "Moodle: asistencia del curso",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -55,7 +55,7 @@
       ]
     },
     {
-      "id": "n42",
+      "id": "n46",
       "name": "Un item por alumno",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -68,7 +68,7 @@
       ]
     },
     {
-      "id": "n43",
+      "id": "n47",
       "name": "Evaluar riesgo (cada alumno)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -86,7 +86,7 @@
       ]
     },
     {
-      "id": "n44",
+      "id": "n48",
       "name": "Resumen",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,

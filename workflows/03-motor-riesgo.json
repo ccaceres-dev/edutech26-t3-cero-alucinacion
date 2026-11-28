@@ -2,7 +2,7 @@
   "name": "03 · Motor de riesgo → alerta al DECE",
   "nodes": [
     {
-      "id": "n12",
+      "id": "n16",
       "name": "POST /webhook/riesgo",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -19,7 +19,7 @@
       "webhookId": "eight-pulse-riesgo"
     },
     {
-      "id": "n13",
+      "id": "n17",
       "name": "Historial del alumno",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -42,7 +42,7 @@
       }
     },
     {
-      "id": "n14",
+      "id": "n18",
       "name": "Moodle: asistencia (conector)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -59,7 +59,7 @@
       "continueOnFail": true
     },
     {
-      "id": "n15",
+      "id": "n19",
       "name": "Reglas de riesgo",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -72,7 +72,7 @@
       ]
     },
     {
-      "id": "n16",
+      "id": "n20",
       "name": "¿Hay alertas nuevas?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -106,7 +106,7 @@
       ]
     },
     {
-      "id": "n17",
+      "id": "n21",
       "name": "Guardar alertas",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -129,7 +129,7 @@
       }
     },
     {
-      "id": "n18",
+      "id": "n22",
       "name": "Armar mensaje al DECE",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -142,7 +142,7 @@
       ]
     },
     {
-      "id": "n21",
+      "id": "n25",
       "name": "Telegram al DECE (flujo 07)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -163,7 +163,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n19",
+      "id": "n23",
       "name": "¿WhatsApp configurado?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -197,7 +197,7 @@
       ]
     },
     {
-      "id": "n20",
+      "id": "n24",
       "name": "WhatsApp al DECE (Evolution)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -227,7 +227,7 @@
       "continueOnFail": true
     },
     {
-      "id": "n22",
+      "id": "n26",
       "name": "Responder",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
