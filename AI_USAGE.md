@@ -22,8 +22,8 @@ Distinguimos dos usos: la **IA dentro del producto** (lo que el usuario final ve
 
 | Herramienta | Uso | Revisión humana |
 |---|---|---|
-| Claude Code (Anthropic) | Borrador de la documentación (README, docs, este archivo), workflow n8n inicial (v1), y en la v2: generador de los 8 flujos, scripts de instalación de Moodle y datos sintéticos | El equipo revisó, probó de punta a punta y ajustó todo el contenido |
-| _[completar: otras herramientas, p. ej. ChatGPT, Copilot, generadores de imágenes]_ | _[para qué]_ | _[cómo se revisó]_ |
+| Claude Code (Anthropic) | Código y documentación: generador de los flujos de n8n, scripts de instalación de Moodle, datos sintéticos (alumnos, familias, tareas, certificados de prueba), README, docs y el PDF del pitch | El equipo revisó, probó de punta a punta (con Moodle, Telegram y OpenAI reales) y ajustó todo el contenido |
+| ChatGPT (OpenAI) | Apoyo puntual durante el desarrollo: consultas e ideas | El equipo verificó y adaptó cada sugerencia antes de usarla |
 
 ## 3. Limitaciones conocidas
 

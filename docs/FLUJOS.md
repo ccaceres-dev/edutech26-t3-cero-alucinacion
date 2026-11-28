@@ -40,7 +40,6 @@
 | **10 · Consultas de la familia** | La IA **solo clasifica** la pregunta (notas, tareas, asistencia, %, justificaciones, bienestar o justificación). Las respuestas son plantillas con datos reales. Solo sobre sus hijos; por materia ("notas en lenguaje"); tareas atrasadas o pendientes; memoria corta para "¿por qué?". |
 | **11 · Asistencia por día** | Copia del conector 01 con el detalle día por día y el porcentaje (para las consultas). |
 | **12 · Notas y tareas** | Notas por tarea (sobre 10), promedio y tareas con fecha de entrega y estado (entregada, pendiente, vencida). |
-| **09 · Bot de consultas separado** | Opcional y **apagado**: el mismo servicio de consultas en un bot aparte (`TELEGRAM_CONSULTAS_TOKEN`). |
 
 ## Datos (todos sintéticos)
 

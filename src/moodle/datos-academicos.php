@@ -1,5 +1,5 @@
 <?php
-// Datos académicos SINTÉTICOS para el bot de consultas: tareas con fecha de entrega, entregas y notas (0–10)
+// Datos académicos SINTÉTICOS para las consultas de la familia: tareas con fecha de entrega, entregas y notas (0–10)
 // en el curso 9A-2026. También habilita en el servicio eight_pulse las funciones para leerlos.
 // Uso: docker cp src/moodle/datos-academicos.php pulse-moodle:/tmp/ && docker exec pulse-moodle php /tmp/datos-academicos.php
 define('CLI_SCRIPT', true);

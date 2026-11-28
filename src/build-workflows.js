@@ -1088,18 +1088,9 @@ return [{ json: {
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
-// BOT DE CONSULTAS (Carlos) · bot aparte, con su propio token
-//   09 · Bot de consultas (Telegram) → 10 · Consulta de padres → 11 · Conector con detalle por día
-//   No toca el bot de avisos ni el flujo de justificación (01, 03, 04, 05, 07, 08).
+// CONSULTAS DE LA FAMILIA (en el mismo bot de avisos, 07)
+//   10 · Consultas → 11 · Asistencia por día · 12 · Notas y tareas
 // ═════════════════════════════════════════════════════════════════════════════
-const TGC = "'https://api.telegram.org/bot' + $env.TELEGRAM_CONSULTAS_TOKEN";
-const telegramCallC = (name) => node(name, 'n8n-nodes-base.httpRequest', 4.2, {
-  method: 'POST', url: `={{ ${TGC} + '/' + $json.metodo }}`,
-  sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.payload) }}',
-  options: { timeout: 15000 },
-}, { onError: 'continueRegularOutput' });
-const INTERNO = { sendHeaders: true, headerParameters: { parameters: [{ name: 'x-pulse-interno', value: '={{ $env.PULSE_INTERNAL_TOKEN || "" }}' }] } };
-
 // ─────────────────────────────────────────────────────────────────────────────
 // 11 · Conector Moodle con detalle por día (para el bot de consultas)
 //   Copia del conector 01 con más campos (sesiones, presentes, %, detalle). El 01 del E2E no se toca.
@@ -1114,107 +1105,6 @@ const INTERNO = { sendHeaders: true, headerParameters: { parameters: [{ name: 'x
   w.nodes.find(n => n.name === 'Normalizar (formato común)').parameters.jsCode = "// Formato común del conector: { alumno, nombre, fecha, estado }\n// El motor de riesgo solo conoce este formato: cambiar Moodle por Runachay = cambiar este flujo.\n// Cada sesión de asistencia llega como un item\nconst sesiones = $input.all().map(i => i.json).filter(s => s && s.attendance_log);\nconst MAPA = { P: 'presente', A: 'falta', L: 'atraso', E: 'justificada' };\nconst filas = [];\nfor (const s of sesiones) {\n  const estados = Object.fromEntries((s.statuses || []).map(x => [String(x.id), x.acronym]));\n  const idJustificada = (s.statuses || []).find(x => x.acronym === 'E')?.id;\n  const nombres = Object.fromEntries((s.users || []).map(u => [u.id, `${u.firstname} ${u.lastname}`]));\n  const fecha = new Date((s.sessdate - 5 * 3600) * 1000).toISOString().slice(0, 10);\n  for (const log of (s.attendance_log || [])) {\n    filas.push({\n      alumno: log.studentid,\n      nombre: nombres[log.studentid] || null,\n      fecha,\n      estado: MAPA[estados[String(log.statusid)]] || 'desconocido',\n      // Para justificar la falta en Moodle (Ventanilla Única)\n      sessionid: s.id, statusset: s.statusset || 0, statusid_justificada: idJustificada\n    });\n  }\n}\n// Resumen por alumno: faltas sin justificar seguidas al final del periodo + detalle de faltas\nconst porAlumno = {};\nfor (const f of filas.sort((a, b) => a.fecha.localeCompare(b.fecha))) {\n  const p = porAlumno[f.alumno] ??= { alumno: f.alumno, nombre: f.nombre, faltas: 0, atrasos: 0, faltasSeguidas: 0, faltasDetalle: [],\n    sesiones: 0, presentes: 0, justificadas: 0, porcentaje: 0, detalle: [] };\n  // Campos agregados para la consulta de padres (flujo 10): no cambian los anteriores\n  p.sesiones++;\n  p.detalle.push({ fecha: f.fecha, estado: f.estado });\n  if (f.estado === 'presente') p.presentes++;\n  if (f.estado === 'justificada') p.justificadas++;\n  if (f.estado === 'falta') {\n    p.faltas++; p.faltasSeguidas++;\n    p.faltasDetalle.push({ fecha: f.fecha, sessionid: f.sessionid, statusset: f.statusset, statusid: f.statusid_justificada });\n  } else { p.faltasSeguidas = 0; }\n  if (f.estado === 'atraso') p.atrasos++;\n}\n// % de asistencia = días que asistió (presente o atraso) / días con sesión\nfor (const p of Object.values(porAlumno)) p.porcentaje = p.sesiones ? Math.round(100 * (p.presentes + p.atrasos) / p.sesiones) : 0;\nreturn [{ json: { registros: filas.length, alumnos: Object.values(porAlumno) } }];";
   w.nodes.forEach((n, i) => { n.id = 'c11-' + i; });
   save('11-conector-consultas.json', w);
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// 09 · Bot de consultas (Telegram): registro con enlace/usuario → verificación (10) → consultas (10)
-// ─────────────────────────────────────────────────────────────────────────────
-{
-  const TECLADO = { keyboard: [[{ text: '📱 Compartir mi número', request_contact: true }]], resize_keyboard: true, one_time_keyboard: true };
-  const cada3s = node('Cada 3 segundos', 'n8n-nodes-base.scheduleTrigger', 1.2, {
-    rule: { interval: [{ field: 'seconds', secondsInterval: 3 }] },
-  });
-  const offset = code('¿Bot configurado? + offset', `
-if (!$env.TELEGRAM_CONSULTAS_TOKEN) return [];          // sin token, no hace nada
-const s = $getWorkflowStaticData('global');
-return [{ json: { offset: s.offset || 0 } }];
-`);
-  const getUpdates = node('Telegram: mensajes nuevos', 'n8n-nodes-base.httpRequest', 4.2, {
-    url: `={{ ${TGC} + '/getUpdates?timeout=0&offset=' + $json.offset }}`, options: { timeout: 10000 },
-  });
-  const separarUpd = code('Guardar offset + separar', `
-const res = $json.result || [];
-if (res.length) $getWorkflowStaticData('global').offset = res[res.length - 1].update_id + 1;
-return res.map(u => ({ json: u }));
-`);
-  const reenviar = httpJson('Procesar update', `${SELF}/consultas/telegram`, '={{ JSON.stringify($json) }}',
-    { options: { timeout: 5000 } });
-  reenviar.onError = 'continueRegularOutput';
-
-  const wh = node('POST /webhook/consultas/telegram', 'n8n-nodes-base.webhook', 2,
-    { httpMethod: 'POST', path: 'consultas/telegram', responseMode: 'onReceived', options: {} }, { webhookId: 'eight-pulse-consultas-telegram' });
-  const unaVez = sql('¿Ya procesado?', `
-WITH ins AS (INSERT INTO consulta_updates (update_id) VALUES ($1) ON CONFLICT DO NOTHING RETURNING update_id)
-SELECT (SELECT count(*) FROM ins)::int AS nuevo
-`, '={{ [Number($json.body.update_id || 0)] }}');
-  const leer = code('Leer mensaje', `
-if (!Number($json.nuevo)) return [];        // ya se procesó este update
-const m = $('POST /webhook/consultas/telegram').first().json.body?.message;
-if (!m || m.chat.type !== 'private') return [];   // solo chats privados
-return [{ json: { chat_id: m.chat.id, from_id: m.from?.id, texto: (m.text || '').trim(),
-  contacto: m.contact ? { phone: m.contact.phone_number, user_id: m.contact.user_id } : null } }];
-`);
-  const vinculo = sql('¿Quién es? (consultas)', `
-SELECT v.usuario, v.verif_paso,
-  EXISTS (SELECT 1 FROM verificaciones x WHERE x.chat_id = v.chat_id AND x.usuario = v.usuario) AS verificado
-FROM consulta_vinculos v WHERE v.chat_id = $1
-`, '={{ [$json.chat_id] }}');
-  vinculo.alwaysOutputData = true;
-  const decidir = code('Decidir', `
-const m = $('Leer mensaje').first().json;
-const v = $json.usuario ? $json : null;
-const t = m.texto;
-const base = { chat_id: m.chat_id, from_id: m.from_id };
-const r = (accion, extra = {}) => [{ json: { ...base, accion, ...extra } }];
-// Registro: enlace personal (?start=código) o "/soy rep07" o, si no está registrado, solo "rep07"
-const u = t.match(/^\\/(?:start|soy)\\s+(\\S+)/i)?.[1] || (!v && /^rep[0-9]{2,}$/i.test(t) ? t : null);
-if (u) return r('registrar', { usuario: u.toLowerCase() });
-if (!v) return r('responder', { respuesta: '👋 Soy el asistente de consultas de Eight Academy.\\nAbre el enlace personal que te dio el colegio o escribe tu usuario de representante (ej. rep07).' });
-if (!v.verificado) return r('verificar', { contacto: m.contacto, codigo: /^[0-9]{6}$/.test(t) ? t : null });
-if (t) return r('consulta', { texto: t });
-return r('responder', { respuesta: 'Escríbeme tu pregunta, por ejemplo: "¿Cómo le fue a Mateo esta semana?"' });
-`);
-  const ruta = switchPor('¿Qué hacer?', 4, "={{ ({ registrar: 0, verificar: 1, consulta: 2 })[$json.accion] ?? 3 }}");
-  const registrar = sql('Registrar representante', `
-WITH r AS (SELECT usuario FROM representantes WHERE usuario = $2 OR codigo = $2 LIMIT 1)
-INSERT INTO consulta_vinculos (chat_id, usuario, verif_paso)
-SELECT $1::bigint, r.usuario, CASE WHEN $3 <> '' THEN 'esperando_codigo' ELSE 'esperando_contacto' END FROM r
-ON CONFLICT (chat_id) DO UPDATE SET usuario = EXCLUDED.usuario, verif_paso = EXCLUDED.verif_paso, telefono_verificado = NULL
-RETURNING usuario
-`, '={{ [$json.chat_id, $json.usuario, $env.DEMO_CODIGO || ""] }}');
-  registrar.alwaysOutputData = true;
-  const msgRegistro = code('Mensaje de registro', `
-const d = $('Decidir').first().json;
-const TECLADO = ${JSON.stringify(TECLADO)};
-if (!$json.usuario) return [{ json: { metodo: 'sendMessage', payload: { chat_id: d.chat_id,
-  text: '🤔 No encontré ese usuario. Revisa el enlace o el usuario que te dio el colegio.' } } }];
-if ($env.DEMO_CODIGO) return [{ json: { metodo: 'sendMessage', payload: { chat_id: d.chat_id,
-  text: '🔐 Para proteger la información de los estudiantes, escribe tu código de verificación de 6 dígitos (modo demo).' } } }];
-return [{ json: { metodo: 'sendMessage', payload: { chat_id: d.chat_id, reply_markup: TECLADO,
-  text: '🔐 Para proteger la información de los estudiantes, verifica tu identidad:\\n\\n1️⃣ Toca "📱 Compartir mi número".\\n2️⃣ Escribe el código de 6 dígitos que te entregó el colegio.' } } }];
-`);
-  const verificar = httpJson('Verificación (10)', `${SELF}/consulta/verificar`,
-    '={{ JSON.stringify({ chat_id: $json.chat_id, from_id: $json.from_id, contacto: $json.contacto, codigo: $json.codigo }) }}',
-    { ...INTERNO, options: { timeout: 30000 } });
-  verificar.onError = 'continueRegularOutput';
-  const consulta = httpJson('Consulta (10)', `${SELF}/consulta`,
-    '={{ JSON.stringify({ chat_id: $json.chat_id, texto: $json.texto }) }}',
-    { ...INTERNO, options: { timeout: 90000 } });
-  consulta.onError = 'continueRegularOutput';
-  const aMensaje = code('Armar mensaje', `
-return $input.all().map(i => ({ json: { metodo: 'sendMessage', payload: { chat_id: i.json.chat_id, text: String(i.json.respuesta || '') } } }));
-`);
-  const enviar = telegramCallC('Telegram: responder');
-
-  const wf = workflow('09 · Bot de consultas (Telegram, bot aparte)',
-    [cada3s, offset, getUpdates, separarUpd, reenviar, wh, unaVez, leer, vinculo, decidir, ruta,
-     registrar, msgRegistro, verificar, consulta, aMensaje, enviar],
-    [[cada3s, offset], [offset, getUpdates], [getUpdates, separarUpd], [separarUpd, reenviar],
-     [wh, unaVez], [unaVez, leer], [leer, vinculo], [vinculo, decidir], [decidir, ruta],
-     [ruta, registrar, 0], [registrar, msgRegistro], [msgRegistro, enviar],
-     [ruta, verificar, 1], [ruta, consulta, 2], [ruta, aMensaje, 3], [aMensaje, enviar]]);
-  wf.settings.saveDataSuccessExecution = 'none';
-  save('09-bot-consultas.json', wf);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1257,97 +1147,6 @@ VALUES ($1, NULLIF($2, ''), NULLIF($3, 0), $4, NULLIF($5, ''), $6)
 RETURNING id
 `, `={{ [${L}.chat_id, ${L}.usuario || "", ${L}.moodle_userid || 0, ${L}.tipo || "consulta", ${L}.periodo || "", ${L}.resultado || "ok"] }}`);
   };
-
-  // ── A. Verificación de identidad (teléfono + código) ──
-  const whV = node('POST /webhook/consulta/verificar', 'n8n-nodes-base.webhook', 2,
-    { httpMethod: 'POST', path: 'consulta/verificar', responseMode: 'lastNode', options: {} },
-    { webhookId: 'eight-pulse-consulta-verificar' });
-  const leerV = code('Leer verificación', CHECK_INTERNO + `
-const b = $json.body || {};
-if (!b.chat_id) throw new Error('Falta chat_id');
-return [{ json: { chat_id: b.chat_id, from_id: b.from_id, contacto: b.contacto || null,
-  codigo: /^\\d{6}$/.test(String(b.codigo || '').trim()) ? String(b.codigo).trim() : null } }];
-`);
-  // La identidad sale de la base (por chat_id), nunca del mensaje
-  const estadoV = sql('Estado del vínculo', `
-SELECT v.usuario, v.verif_paso, v.telefono_verificado,
-  (SELECT array_agg(DISTINCT r.telefono) FROM representantes r WHERE r.usuario = v.usuario) AS telefonos
-FROM consulta_vinculos v WHERE v.chat_id = $1
-`, '={{ [$json.chat_id] }}');
-  estadoV.alwaysOutputData = true;
-  const decidirV = code('Decidir verificación', `
-const d = $('Leer verificación').first().json;
-const v = $json;
-const out = (respuesta, tipo, extra = {}) => [{ json: { accion: 'responder', chat_id: d.chat_id, respuesta, ...extra,
-  log: { usuario: v.usuario || '', tipo, resultado: tipo } } }];
-if (!v.usuario)
-  return out('Para verificarte, primero escribe tu usuario de representante (ej. rep07).', 'verificacion_sin_proceso');
-const ult9 = s => String(s || '').replace(/\\D/g, '').slice(-9);
-if (d.contacto) {
-  // Telegram confirma el número, pero hay que exigir que sea el contacto de QUIEN escribe
-  if (String(d.contacto.user_id || '') !== String(d.from_id || ''))
-    return out('🔒 Ese contacto no es el tuyo. Usa el botón "📱 Compartir mi número" para enviar tu propio número.', 'verificacion_contacto_ajeno', { teclado: true });
-  const coincide = (v.telefonos || []).some(t => ult9(t).length === 9 && ult9(t) === ult9(d.contacto.phone));
-  if (!coincide)
-    return out('🔒 Tu número no coincide con el que el colegio tiene registrado para ' + v.usuario + '. Comunícate con secretaría para actualizarlo.', 'verificacion_telefono_no_coincide', { quitar_teclado: true });
-  return [{ json: { accion: 'telefono_ok', chat_id: d.chat_id, usuario: v.usuario, telefono: String(d.contacto.phone).replace(/\\D/g, '') } }];
-}
-if (d.codigo) {
-  if (v.verif_paso !== 'esperando_codigo')
-    return out('Primero comparte tu número con el botón "📱 Compartir mi número".', 'verificacion_falta_telefono', { teclado: true });
-  return [{ json: { accion: 'codigo', chat_id: d.chat_id, usuario: v.usuario, codigo: d.codigo, telefono: v.telefono_verificado } }];
-}
-return v.verif_paso === 'esperando_codigo'
-  ? out('🔐 Escribe el código de 6 dígitos que te entregó el colegio.', 'verificacion_instrucciones')
-  : out('🔐 Para proteger la información de los estudiantes, primero verifica tu identidad:\\n\\n1️⃣ Toca "📱 Compartir mi número".\\n2️⃣ Escribe el código de 6 dígitos que te entregó el colegio.', 'verificacion_instrucciones', { teclado: true });
-`);
-  const rutaV = switchPor('¿Qué paso?', 3, "={{ ({ responder: 0, telefono_ok: 1, codigo: 2 })[$json.accion] }}");
-  const guardarTel = sql('Guardar teléfono verificado', `
-UPDATE consulta_vinculos SET verif_paso = 'esperando_codigo', telefono_verificado = $2 WHERE chat_id = $1 RETURNING chat_id
-`, '={{ [$json.chat_id, $json.telefono] }}');
-  const msgTel = code('Pedir código', `
-const d = $('Decidir verificación').first().json;
-return [{ json: { chat_id: d.chat_id, quitar_teclado: true,
-  respuesta: '✅ Número verificado.\\n\\n🔐 Ahora escribe el código de 6 dígitos que te entregó el colegio (vence en 7 días; tienes 3 intentos).',
-  log: { usuario: d.usuario, tipo: 'verificacion_telefono_ok', resultado: 'ok' } } }];
-`);
-  // El código se compara en Postgres con su hash: nunca se guarda en claro
-  const intento = sql('Intento de código', `
-UPDATE codigos_vinculacion SET intentos = intentos + 1
-WHERE usuario = $1 AND usado_en IS NULL
-RETURNING intentos, vence > now() AS vigente,
-  codigo_hash = encode(sha256(convert_to($1 || ':' || $2, 'UTF8')), 'hex') AS coincide
-`, '={{ [$json.usuario, $json.codigo] }}');
-  intento.alwaysOutputData = true;
-  const evaluar = code('Evaluar código', `
-const d = $('Decidir verificación').first().json;
-const c = $json;
-const out = (respuesta, tipo) => [{ json: { accion: 'responder', chat_id: d.chat_id, respuesta, log: { usuario: d.usuario, tipo, resultado: tipo } } }];
-// Modo demo: código fijo (DEMO_CODIGO). En producción, código de un solo uso emitido por secretaría.
-if ($env.DEMO_CODIGO && d.codigo === $env.DEMO_CODIGO) return [{ json: { accion: 'verificado', chat_id: d.chat_id, usuario: d.usuario, telefono: d.telefono || '' } }];
-if (c.intentos === undefined || c.intentos === null) return out('No hay un código vigente para tu usuario. Pide uno nuevo en secretaría.', 'verificacion_sin_codigo');
-if (!c.vigente) return out('⌛ Tu código venció. Pide uno nuevo en secretaría.', 'verificacion_codigo_vencido');
-if (c.intentos > 3) return out('🔒 Superaste los 3 intentos. Por seguridad, pide un código nuevo en secretaría.', 'verificacion_bloqueada');
-if (!c.coincide) return out('❌ Código incorrecto. Te quedan ' + (3 - c.intentos) + ' intento(s).', 'verificacion_codigo_incorrecto');
-return [{ json: { accion: 'verificado', chat_id: d.chat_id, usuario: d.usuario, telefono: d.telefono } }];
-`);
-  const okCodigo = ifTrue('¿Código correcto?', "={{ $json.accion === 'verificado' }}");
-  const completar = sql('Completar verificación', `
-WITH usado AS (UPDATE codigos_vinculacion SET usado_en = now() WHERE usuario = $2 AND usado_en IS NULL RETURNING usuario),
-     ver AS (INSERT INTO verificaciones (chat_id, usuario, telefono) VALUES ($1, $2, $3)
-             ON CONFLICT (chat_id, usuario) DO UPDATE SET telefono = EXCLUDED.telefono, verificado_en = now() RETURNING chat_id)
-UPDATE consulta_vinculos SET verif_paso = NULL WHERE chat_id = $1
-RETURNING (SELECT string_agg(DISTINCT split_part(r.nombre, ' ', 1), '') FROM representantes r WHERE r.usuario = $2) AS nombre
-`, '={{ [$json.chat_id, $json.usuario, $json.telefono || ""] }}');
-  const msgOk = code('Bienvenida verificada', `
-const d = $('Evaluar código').first().json;
-return [{ json: { chat_id: d.chat_id, quitar_teclado: true,
-  respuesta: '✅ ¡Listo' + ($json.nombre ? ', ' + $json.nombre : '') + '! Verificamos tu identidad.\\n\\nAhora puedes:\\n• Preguntar cómo va tu hijo/a: "¿Cómo le fue a Mateo esta semana?" o "¿Qué porcentaje de asistencia tiene?"\\n\\nPara justificar una falta, usa el bot de avisos del colegio.',
-  log: { usuario: d.usuario, tipo: 'verificacion_completa', resultado: 'ok' } } }];
-`);
-  const msgV = mensaje('Mensaje de verificación');
-  const enviarV = telegramCallC('Telegram: verificación');
-  const logV = registrarLog('Log de verificación', 'Mensaje de verificación');
 
   // ── B. Consulta ──
   const whC = node('POST /webhook/consulta', 'n8n-nodes-base.webhook', 2,
@@ -1602,15 +1401,10 @@ const r = $('Resolver hijo (solo sus representados)').isExecuted ? $('Resolver h
 return [{ json: { ok: true, respuesta: m[0]?.payload?.text || null, log: m[0]?.log || r?.log || null } }];
 `);
 
-  save('10-consulta-padres.json', workflow('10 · Consulta de padres (bot de consultas): verificación + asistencia, % y novedades',
-    [whV, leerV, estadoV, decidirV, rutaV, guardarTel, msgTel, intento, evaluar, okCodigo, completar, msgOk, msgV, enviarV, logV,
-     whC, leerC, autorizar, checkAut, autorizado, asistencia, prepC, usarIA, iaPrincipal, falloIA, iaRespaldo, resolver, rutaC,
+  save('10-consulta-padres.json', workflow('10 · Consultas de la familia: notas, tareas, asistencia y justificaciones',
+    [whC, leerC, autorizar, checkAut, autorizado, asistencia, prepC, usarIA, iaPrincipal, falloIA, iaRespaldo, resolver, rutaC,
      aVentanilla, academico, novedades, responder, contexto, msgC, enviarC, logC, resultadoC],
-    [[whV, leerV], [leerV, estadoV], [estadoV, decidirV], [decidirV, rutaV],
-     [rutaV, msgV, 0], [rutaV, guardarTel, 1], [guardarTel, msgTel], [msgTel, msgV],
-     [rutaV, intento, 2], [intento, evaluar], [evaluar, okCodigo], [okCodigo, completar, 0], [completar, msgOk], [msgOk, msgV], [okCodigo, msgV, 1],
-     [msgV, enviarV], [enviarV, logV],
-     [whC, leerC], [leerC, autorizar], [autorizar, checkAut], [checkAut, autorizado],
+    [[whC, leerC], [leerC, autorizar], [autorizar, checkAut], [checkAut, autorizado],
      [autorizado, asistencia, 0], [autorizado, msgC, 1],
      [asistencia, prepC], [prepC, usarIA], [usarIA, iaPrincipal, 0], [usarIA, resolver, 1],
      [iaPrincipal, falloIA], [falloIA, iaRespaldo, 0], [falloIA, resolver, 1], [iaRespaldo, resolver],

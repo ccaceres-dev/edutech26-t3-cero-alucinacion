@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<title>Ventanilla Única · Pitch</title>
+<style>
+@page { size: 1280px 720px; margin: 0; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: "Segoe UI", system-ui, -apple-system, Arial, sans-serif; color: #1b2432; }
+.s { width: 1280px; height: 720px; padding: 64px 80px; position: relative; overflow: hidden; page-break-after: always; background: #fff; }
+.s:last-child { page-break-after: auto; }
+.tag { font-size: 15px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: #2563a8; margin-bottom: 14px; }
+h1 { font-size: 64px; line-height: 1.05; margin: 0 0 18px; letter-spacing: -.02em; }
+h2 { font-size: 42px; line-height: 1.12; margin: 0 0 30px; letter-spacing: -.01em; }
+p, li { font-size: 23px; line-height: 1.45; }
+.mut { color: #5b6677; }
+.pie { position: absolute; left: 80px; right: 80px; bottom: 28px; display: flex; justify-content: space-between; font-size: 14px; color: #8a94a3; }
+.cover { background: linear-gradient(135deg, #0f2a4a 0%, #1d4f86 100%); color: #fff; }
+.cover .tag { color: #9cc6f2; } .cover .mut { color: #c8d8ec; } .cover .pie { color: #9cb3cf; }
+.big { font-size: 30px; line-height: 1.4; max-width: 980px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+.card { border: 1.5px solid #dfe5ee; border-radius: 16px; padding: 24px 26px; background: #f8fafc; }
+.card h3 { margin: 0 0 8px; font-size: 24px; }
+.card p { margin: 0; font-size: 19px; color: #3c4757; }
+.num { font-size: 54px; font-weight: 800; color: #1d4f86; line-height: 1; }
+.flow { display: flex; align-items: stretch; gap: 12px; margin-top: 10px; }
+.step { flex: 1; border-radius: 14px; padding: 18px 16px; background: #eef4fb; border: 1.5px solid #cfe0f2; }
+.step > b { display: block; font-size: 15px; color: #2563a8; letter-spacing: .05em; margin-bottom: 6px; }
+.step span { font-size: 18px; line-height: 1.35; display: block; }
+.arrow { align-self: center; font-size: 26px; color: #94a7bf; }
+table { border-collapse: collapse; width: 100%; font-size: 20px; }
+td, th { text-align: left; padding: 10px 12px; border-bottom: 1px solid #e3e8ef; }
+th { color: #5b6677; font-weight: 600; font-size: 16px; text-transform: uppercase; letter-spacing: .05em; }
+.ok { color: #1f8a4c; font-weight: 700; }
+.chip { display: inline-block; padding: 3px 12px; border-radius: 99px; font-size: 16px; font-weight: 700; color: #fff; }
+.rojo { background: #d63a2f; } .naranja { background: #e8730c; }
+.quote { font-size: 34px; line-height: 1.35; font-weight: 600; max-width: 1050px; }
+.nota { font-size: 15px; color: #7a8595; margin-top: 14px; }
+ul { margin: 0; padding-left: 26px; } li { margin-bottom: 10px; }
+</style></head><body>
+
+<!-- 1 · Portada -->
+<section class="s cover">
+  <div style="margin-top:110px">
+    <div class="tag">EduTech Hackathon 2026 · Track 3 · Soluciones administrativas</div>
+    <h1>Ventanilla Única</h1>
+    <p class="big mut" style="color:#e6eef8">La falta se registra en Moodle, la familia la justifica desde Telegram, la tutora aprueba con un botón y <b style="color:#fff">Moodle se actualiza solo</b>.</p>
+  </div>
+  <div class="pie"><span>Equipo Cero Alucinación · Eight Academy (caso de estudio)</span><span>Quito · 28 de noviembre de 2026</span></div>
+</section>
+
+<!-- 2 · Problema -->
+<section class="s">
+  <div class="tag">El problema</div>
+  <h2>Justificar una falta hoy es un trámite en papel… y una señal que nadie mira</h2>
+  <div class="grid3">
+    <div class="card"><h3>Familia</h3><p>Tiene que ir al colegio, mandar un papel o escribir a varias personas. Se entera tarde de que su hijo tiene faltas.</p></div>
+    <div class="card"><h3>Secretaría y tutora</h3><p>Reciben justificaciones por canales sueltos y alguien las transcribe a mano en el sistema. Doble digitación.</p></div>
+    <div class="card"><h3>DECE</h3><p>Las faltas que nadie justifica son una alerta temprana, pero no hay quién las cruce a tiempo.</p></div>
+  </div>
+  <p class="nota">Hipótesis del equipo; se valida con la mini-encuesta de docs/evidencia.md.</p>
+  <div class="pie"><span>Ventanilla Única</span><span>2</span></div>
+</section>
+
+<!-- 3 · Solución -->
+<section class="s">
+  <div class="tag">La solución</div>
+  <h2>Un flujo automático sobre el sistema que el colegio ya usa</h2>
+  <div class="flow">
+    <div class="step"><b>1 · MOODLE</b><span>La tutora marca la falta, como siempre</span></div><div class="arrow">→</div>
+    <div class="step"><b>2 · AVISO</b><span>En menos de 1 min la familia recibe un mensaje en Telegram</span></div><div class="arrow">→</div>
+    <div class="step"><b>3 · JUSTIFICA</b><span>Responde con texto, foto o PDF del certificado</span></div><div class="arrow">→</div>
+    <div class="step"><b>4 · IA PREPARA</b><span>Extrae alumno, fechas y motivo; lo valida contra Moodle</span></div><div class="arrow">→</div>
+    <div class="step"><b>5 · TUTORA</b><span>Aprueba con un botón desde su celular</span></div><div class="arrow">→</div>
+    <div class="step" style="background:#e8f6ee;border-color:#bfe5cf"><b style="color:#1f8a4c">6 · MOODLE</b><span>La falta pasa de <b>A</b> a <b>E</b> (justificada) sola</span></div>
+  </div>
+  <div class="grid2" style="margin-top:34px">
+    <div class="card"><h3>🔔 Alertas al DECE sobre las mismas faltas</h3><p><span class="chip rojo">ROJO</span> llegó al límite de faltas · <span class="chip naranja">NARANJA</span> 3 o más faltas seguidas sin justificar. Con el contexto: si la familia fue avisada y si respondió.</p></div>
+    <div class="card"><h3>💬 La familia también consulta</h3><p>En el mismo chat: notas por materia, tareas atrasadas o pendientes con su fecha, asistencia de la semana y el estado de sus justificaciones.</p></div>
+  </div>
+  <div class="pie"><span>Ventanilla Única</span><span>3</span></div>
+</section>
+
+<!-- 4 · Demo -->
+<section class="s">
+  <div class="tag">Probado de punta a punta (hoy, con Moodle, Telegram y OpenAI reales)</div>
+  <h2>El caso de Mateo</h2>
+  <table>
+    <tr><th>Qué pasó</th><th>Resultado</th></tr>
+    <tr><td>La tutora marca a Mateo <b>ausente</b> en Moodle</td><td>Aviso en el celular de su mamá en <b>12 segundos</b></td></tr>
+    <tr><td>Es su tercera falta seguida sin justificar</td><td><span class="chip naranja">NARANJA</span> alerta al DECE en el mismo minuto</td></tr>
+    <tr><td>La mamá envía la <b>foto</b> del certificado</td><td>La IA extrae: Mateo · 26 al 28/11 · "cuadro gripal con fiebre"</td></tr>
+    <tr><td>La tutora pulsa <b>Aprobar</b></td><td>Aprobada en <b>1 minuto</b>; la familia recibe la confirmación</td></tr>
+    <tr><td>Moodle → reporte de asistencia</td><td class="ok">3 faltas en E (justificadas) · nadie digitó nada</td></tr>
+    <tr><td>"¿Tiene tareas atrasadas?" · "¿Notas en lenguaje?"</td><td>Solo la tarea vencida · solo la nota de Lengua (8/10)</td></tr>
+  </table>
+  <div class="pie"><span>Ventanilla Única</span><span>4</span></div>
+</section>
+
+<!-- 5 · Impacto -->
+<section class="s">
+  <div class="tag">Impacto (estimación con supuestos explícitos)</div>
+  <h2>≈ 75 horas al mes que hoy se van en papeleo</h2>
+  <div class="grid3">
+    <div class="card"><div class="num">45 h</div><p style="margin-top:10px">Justificaciones: 300 al mes × (10 min hoy − 1 min con la Ventanilla)</p></div>
+    <div class="card"><div class="num">30 h</div><p style="margin-top:10px">Avisos de falta: 600 al mes × 3 min de llamada o mensaje manual</p></div>
+    <div class="card"><div class="num">0</div><p style="margin-top:10px">Digitaciones dobles: la aprobación escribe directo en Moodle</p></div>
+  </div>
+  <p class="mut" style="margin-top:26px">Supuestos: colegio de ~600 estudiantes, ~1 falta por estudiante al mes, 50 % justificadas. Medido en la demo: aviso en menos de 1 minuto; aprobación en 1 a 4 minutos.</p>
+  <p class="nota">Es una estimación, no una medición; el detalle del cálculo está en el README.</p>
+  <div class="pie"><span>Ventanilla Única</span><span>5</span></div>
+</section>
+
+<!-- 6 · IA responsable -->
+<section class="s">
+  <div class="tag">Cero alucinación</div>
+  <h2>La IA propone, la persona decide</h2>
+  <div class="grid2">
+    <ul>
+      <li><b>Ninguna falta se justifica sin el clic de la tutora.</b></li>
+      <li>Si falta un dato (fecha, motivo, alumno), el bot <b>pregunta</b>; no inventa.</li>
+      <li>Todo se valida contra Moodle: ¿es su hijo? ¿hay faltas esos días?</li>
+      <li>En las consultas, la IA <b>solo clasifica</b> la pregunta; las respuestas son datos reales de Moodle.</li>
+    </ul>
+    <ul>
+      <li>Cada familia ve <b>solo a sus hijos</b>: se registra con un enlace personal secreto.</li>
+      <li>Fotos y PDF del certificado <b>no se guardan</b>.</li>
+      <li>Las alertas del DECE son reglas sobre faltas, no diagnósticos; decide una persona.</li>
+      <li>Solo datos sintéticos durante la hackathon.</li>
+    </ul>
+  </div>
+  <div class="pie"><span>Ventanilla Única</span><span>6</span></div>
+</section>
+
+<!-- 7 · Tecnología -->
+<section class="s">
+  <div class="tag">Cómo está hecho</div>
+  <h2>Abierto, sobre lo que el colegio ya tiene</h2>
+  <table>
+    <tr><th>Pieza</th><th>Tecnología</th><th>Por qué</th></tr>
+    <tr><td>Sistema académico</td><td>Moodle 5.3 + plugin Attendance</td><td>Software libre (GPLv3); fuente oficial de asistencia y notas</td></tr>
+    <tr><td>Orquestación</td><td>n8n self-hosted</td><td>Flujos auditables; corre en el servidor del colegio</td></tr>
+    <tr><td>Canal</td><td>Telegram (un solo bot)</td><td>Gratis, con botones; sin túnel ni servidor público</td></tr>
+    <tr><td>IA</td><td>OpenAI gpt-4o-mini (respaldo gpt-4o)</td><td>Salida JSON con esquema; lee texto, foto y PDF</td></tr>
+    <tr><td>Integración</td><td>API REST oficial de Moodle</td><td>Servicio con mínimo privilegio; cambiar de sistema = cambiar un conector</td></tr>
+  </table>
+  <div class="pie"><span>Ventanilla Única</span><span>7</span></div>
+</section>
+
+<!-- 8 · Cierre -->
+<section class="s cover">
+  <div style="margin-top:120px">
+    <div class="tag">En una frase</div>
+    <p class="quote">"La familia justifica en un minuto desde Telegram, la tutora aprueba con un botón, Moodle se actualiza solo… y las faltas que nadie justifica le avisan al DECE."</p>
+    <p class="mut" style="margin-top:40px;font-size:22px">Siguientes pasos: aviso a secretaría al aprobar · varios cursos y tutores · validación con familias y docentes de Eight Academy.</p>
+  </div>
+  <div class="pie"><span>Equipo Cero Alucinación · github.com/ccaceres-dev/edutech26-t3-cero-alucinacion</span><span>Gracias</span></div>
+</section>
+
+</body></html>
