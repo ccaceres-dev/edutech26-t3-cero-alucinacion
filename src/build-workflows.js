@@ -1379,6 +1379,7 @@ Clasifica SOLO lo que pide. No respondas la pregunta ni inventes datos:
   entregas, fechas de entrega), "general" (resumen o novedades), "justificacion" (está JUSTIFICANDO una falta: cuenta un motivo
   como "faltó por gripe"), u "otro" (saludo u otra cosa).
 - periodo: "esta_semana" (por defecto), "semana_pasada" o "periodo" (todo el periodo / en total).
+- materia: la materia por la que pregunta (ej. "Lengua", "Matemática", "Inglés"), o "" si no nombra una.
 - hijo: el nombre del estudiante tal como lo escribió el representante, o "" si no nombra a nadie.
   Si pregunta por alguien que NO está en la lista de sus hijos, clasifica igual la pregunta (no uses "otro")
   y pon ese nombre en hijo: el sistema decide qué responder.\`;
@@ -1388,8 +1389,9 @@ const schema = {
     tipo: { type: 'string', enum: ['semana', 'porcentaje', 'notas', 'tareas', 'justificaciones', 'bienestar', 'general', 'justificacion', 'otro'] },
     periodo: { type: 'string', enum: ['esta_semana', 'semana_pasada', 'periodo'] },
     hijo: { type: 'string' },
+    materia: { type: 'string' },
   },
-  required: ['tipo', 'periodo', 'hijo'],
+  required: ['tipo', 'periodo', 'hijo', 'materia'],
   additionalProperties: false,
 };
 const openai = {
@@ -1446,7 +1448,7 @@ let desde, hasta;
 if (a.periodo === 'semana_pasada') { desde = iso(mas(lunes, -7)); hasta = iso(mas(lunes, -1)); }
 else if (a.periodo === 'periodo') { desde = (hijo.detalle || [])[0]?.fecha || iso(lunes); hasta = iso(hoy); }
 else { desde = iso(lunes); hasta = iso(mas(lunes, 6)); }
-return [{ json: { accion: 'datos', chat_id: p.chat_id, usuario: p.usuario, tipo: a.tipo, periodo: a.periodo, desde, hasta,
+return [{ json: { accion: 'datos', chat_id: p.chat_id, usuario: p.usuario, tipo: a.tipo, periodo: a.periodo, materia: a.materia || '', desde, hasta,
   hijo: { id: Number(hijo.alumno), nombre: hijo.nombre, sesiones: hijo.sesiones, presentes: hijo.presentes, atrasos: hijo.atrasos,
     faltas: hijo.faltas, justificadas: hijo.justificadas, porcentaje: hijo.porcentaje, detalle: hijo.detalle || [] } } }];
 `);
@@ -1508,14 +1510,29 @@ const bloqueBienestar = () => {
   return l.join('\\n');
 };
 const ac = (() => { try { return $('Moodle: notas y tareas (12)').first().json || {}; } catch { return {}; } })();
+// Filtro por materia ("¿cómo va en Lengua?"): la materia es lo que va antes de " · " en el nombre de la tarea
+const sinTilde = x => String(x || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase();
+const materiaDe = n => String(n || '').split(' · ')[0];
+const materias = [...new Set([...(ac.notas || []), ...(ac.tareas || [])].map(x => materiaDe(x.nombre)))];
+const pedida = sinTilde(r.materia).replace(/^(la |el )?(materia de |clase de )?/, '').trim();
+const SIN = { lenguaje: 'lengua', literatura: 'lengua', castellano: 'lengua', ingles: 'ingles', matematicas: 'matematica', mate: 'matematica',
+  ciencias: 'ciencias', sociales: 'sociales', historia: 'sociales' };
+const clave = pedida ? (SIN[pedida] || pedida) : '';
+const deMateria = x => !clave || sinTilde(materiaDe(x.nombre)).includes(clave) || clave.split(' ').some(w => w.length > 3 && sinTilde(materiaDe(x.nombre)).includes(w));
+const materiaNoEncontrada = () => '🤔 No encuentro la materia "' + r.materia + '" para ' + nom + '. Materias con registros: ' + materias.join(', ') + '.';
 const bloqueNotas = () => {
-  const ns = (ac.notas || []).filter(x => x.nota !== null);
+  const todas = (ac.notas || []).filter(x => x.nota !== null);
+  const ns = todas.filter(deMateria);
+  if (clave && !(ac.notas || []).some(deMateria)) return materiaNoEncontrada();
+  if (clave && !ns.length) return '📚 ' + nom + ' todavía no tiene nota en ' + materias.find(m => deMateria({ nombre: m })) + '.';
   if (!ns.length) return '📚 ' + nom + ' todavía no tiene notas registradas.';
+  if (clave) return '📚 ' + materiaDe(ns[0].nombre) + ' · ' + nom + ' (sobre 10)\\n' + ns.map(x => '• ' + x.nombre.split(' · ').slice(1).join(' · ') + ': ' + x.nota).join('\\n');
   return '📚 Notas de ' + nom + ' (sobre 10)\\n' + ns.map(x => '• ' + x.nombre + ': ' + x.nota).join('\\n') +
     '\\nPromedio: ' + ac.promedio + ' / 10';
 };
 const bloqueTareas = () => {
-  const ts = ac.tareas || [];
+  if (clave && !(ac.tareas || []).some(deMateria)) return materiaNoEncontrada();
+  const ts = (ac.tareas || []).filter(deMateria);
   if (!ts.length) return '🗂️ ' + nom + ' no tiene tareas registradas.';
   const ICO = { entregada: '✅', pendiente: '⏳', vencida: '❌' };
   const txt = { entregada: 'entregada', pendiente: 'pendiente', vencida: 'vencida, sin entregar' };
