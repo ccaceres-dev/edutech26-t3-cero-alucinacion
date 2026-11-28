@@ -1,0 +1,8 @@
+.env
+.env.*
+!.env.example
+node_modules/
+.n8n/
+*.log
+.DS_Store
+.claude/settings.local.json

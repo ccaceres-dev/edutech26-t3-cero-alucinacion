@@ -1,0 +1,4 @@
+solicitud_id,fecha_registro,tipo,chat_id_representante,estudiante_id,estudiante_nombre,fecha_inicio,fecha_fin,motivo,tiene_certificado,tutor_chat_id,estado,decidido_por,fecha_decision
+SOL-261116081200,2026-11-16T08:12:00,justificacion,100000002,EST-002,Mateo Andrade Salinas,2026-11-13,2026-11-13,Cita médica,true,200000001,aprobada,200000001,2026-11-16T10:05:00
+SOL-261118194000,2026-11-18T19:40:00,justificacion,100000004,EST-005,Isabella Torres Cando,2026-11-17,2026-11-18,Calamidad doméstica,false,200000002,rechazada,200000002,2026-11-19T07:30:00
+SOL-261125070500,2026-11-25T07:05:00,justificacion,100000006,EST-008,Emiliano Vera Chávez,2026-11-24,2026-11-24,Fiebre,true,200000003,pendiente,,

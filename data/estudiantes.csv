@@ -1,0 +1,9 @@
+estudiante_id,nombre,curso,representante_id,tutor_id
+EST-001,Valentina Ruiz Paredes,8vo A,REP-001,TUT-001
+EST-002,Mateo Andrade Salinas,8vo A,REP-002,TUT-001
+EST-003,Camila Andrade Salinas,10mo B,REP-002,TUT-002
+EST-004,Joaquín Mora Vélez,8vo A,REP-003,TUT-001
+EST-005,Isabella Torres Cando,10mo B,REP-004,TUT-002
+EST-006,Sebastián León Ortiz,1ro BGU,REP-005,TUT-003
+EST-007,Martina León Ortiz,10mo B,REP-005,TUT-002
+EST-008,Emiliano Vera Chávez,1ro BGU,REP-006,TUT-003

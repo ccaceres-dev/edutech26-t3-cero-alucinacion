@@ -1,0 +1,1152 @@
+{
+  "name": "Ventanilla Única – Justificación de faltas",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message",
+          "callback_query"
+        ],
+        "additionalFields": {}
+      },
+      "id": "7f9ebc06-79af-5503-b3b8-786bf21fd2f0",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        300
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "REEMPLAZAR",
+          "name": "Telegram Ventanilla Unica"
+        }
+      },
+      "webhookId": "aac946fa-0ddb-5820-b70e-7b33911d2ec4"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "359d460e-583d-58fa-927b-8c9201c79b61",
+              "leftValue": "={{ !!$json.callback_query }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "dc6e49f4-a6ac-5cc3-859d-be76091100dc",
+      "name": "¿Es botón?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const m = $input.first().json.message || {};\nconst fotos = m.photo || [];\nreturn [{\n  json: {\n    chat_id: String(m.chat?.id ?? ''),\n    nombre_telegram: [m.from?.first_name, m.from?.last_name].filter(Boolean).join(' '),\n    texto: (m.text || m.caption || '').trim(),\n    // Telegram envía varias resoluciones; la última es la más grande\n    foto_file_id: fotos.length ? fotos[fotos.length - 1].file_id : null,\n  },\n}];\n"
+      },
+      "id": "a8484ef4-0301-55d5-83cf-b928f12304f7",
+      "name": "Preparar mensaje",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "1402e8e7-9d1a-5883-9e8d-8008285535b9",
+              "leftValue": "={{ $json.foto_file_id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "3f802691-1ee6-533a-a9bc-d595da2926c9",
+      "name": "¿Tiene foto?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        660,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "fileId": "={{ $json.foto_file_id }}",
+        "additionalFields": {}
+      },
+      "id": "83b6d4d8-2725-52f7-8eac-333ab1012ed1",
+      "name": "Descargar foto",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        880,
+        20
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "REEMPLAZAR",
+          "name": "Telegram Ventanilla Unica"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const msg = $('Preparar mensaje').first().json;\nconst item = $input.first();\nconst hoy = $now.toFormat('yyyy-MM-dd');\nconst diaSemana = $now.setLocale('es').toFormat('cccc');\n\nconst schema = {\n  type: 'object',\n  properties: {\n    tipo: { type: 'string', enum: ['justificacion', 'certificado', 'pension', 'otro'] },\n    estudiante_nombre: { type: ['string', 'null'] },\n    fecha_inicio: { type: ['string', 'null'], description: 'YYYY-MM-DD' },\n    fecha_fin: { type: ['string', 'null'], description: 'YYYY-MM-DD' },\n    motivo: { type: ['string', 'null'] },\n    tiene_certificado_medico: { type: 'boolean' },\n    datos_faltantes: { type: 'array', items: { type: 'string' } },\n    respuesta_sugerida: { type: 'string' },\n  },\n  required: ['tipo', 'estudiante_nombre', 'fecha_inicio', 'fecha_fin', 'motivo',\n             'tiene_certificado_medico', 'datos_faltantes', 'respuesta_sugerida'],\n  additionalProperties: false,\n};\n\nconst system = `Eres el asistente de la secretaría de un colegio. Recibes mensajes de representantes (padres/madres) y, a veces, la foto de un certificado médico.\nTu tarea es SOLO clasificar la solicitud y extraer datos. No apruebas nada.\nReglas:\n- tipo: \"justificacion\" si piden justificar una falta; \"certificado\" si piden un certificado de matrícula u otro documento; \"pension\" si consultan pagos o valores; \"otro\" en cualquier otro caso.\n- Extrae únicamente lo que aparece en el mensaje o en la imagen. Si un dato no aparece, usa null y agrega su nombre a datos_faltantes. Nunca inventes nombres, fechas ni motivos.\n- Fechas en formato YYYY-MM-DD. Resuelve fechas relativas (\"ayer\", \"el lunes\") usando la fecha de hoy indicada. Si la falta es de un solo día, fecha_fin = fecha_inicio.\n- Para una justificación son obligatorios: estudiante_nombre, fecha_inicio y motivo.\n- respuesta_sugerida: una frase corta y amable en español para el representante. Si faltan datos, pídelos de forma concreta.`;\n\nconst content = [{\n  type: 'text',\n  text: `Fecha de hoy: ${hoy} (${diaSemana}).\\nMensaje del representante:\\n«${msg.texto || '(sin texto, solo imagen)'}»`,\n}];\nif (item.binary && item.binary.data) {\n  const buf = await this.helpers.getBinaryDataBuffer(0, 'data');\n  const mt = item.binary.data.mimeType || '';\n  const mime = mt.startsWith('image/') ? mt : 'image/jpeg';\n  content.push({\n    type: 'image_url',\n    image_url: { url: `data:${mime};base64,${buf.toString('base64')}`, detail: 'high' },\n  });\n}\n\nreturn [{\n  json: {\n    body: {\n      model: $env.OPENAI_MODEL || 'gpt-4o-mini',\n      temperature: 0,\n      max_tokens: 1024,\n      response_format: {\n        type: 'json_schema',\n        json_schema: { name: 'solicitud_escolar', strict: true, schema },\n      },\n      messages: [\n        { role: 'system', content: system },\n        { role: 'user', content },\n      ],\n    },\n  },\n}];\n"
+      },
+      "id": "052d2b17-2551-50bb-b759-ac8580abecc7",
+      "name": "Construir petición LLM",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "a2131347-5493-580e-b5b8-b0ff4296ef22",
+      "name": "Clasificar y extraer (GPT-4o mini)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        120
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "REEMPLAZAR",
+          "name": "OpenAI Ventanilla Unica"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 2
+    },
+    {
+      "parameters": {
+        "jsCode": "const res = $input.first().json;\nconst msg = $('Preparar mensaje').first().json;\n\nlet datos = null;\nconst choice = res?.choices?.[0];\n// Sin datos si hubo error HTTP, rechazo del modelo o respuesta cortada\nif (choice && !choice.message?.refusal && choice.finish_reason === 'stop') {\n  try { datos = JSON.parse(choice.message.content); } catch (e) { datos = null; }\n}\nif (!datos) {\n  datos = {\n    tipo: 'otro', estudiante_nombre: null, fecha_inicio: null, fecha_fin: null, motivo: null,\n    tiene_certificado_medico: false, datos_faltantes: ['mensaje_no_entendido'],\n    respuesta_sugerida: 'No pude procesar tu mensaje. ¿Puedes escribir el nombre del estudiante, la fecha de la falta y el motivo?',\n  };\n}\nreturn [{ json: { ...msg, ...datos, error_llm: res?.error?.message ?? null } }];\n"
+      },
+      "id": "4a61ab72-6fe5-561f-a33a-1c59fecca6af",
+      "name": "Parsear respuesta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEETS_DOCUMENT_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "representantes",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "b855ad6c-8058-525a-87b7-b822cdde9161",
+      "name": "Leer representantes",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1760,
+        120
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REEMPLAZAR",
+          "name": "Google Sheets Ventanilla Unica"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEETS_DOCUMENT_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "estudiantes",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "ef74eb87-e2e6-50b5-ae4f-c2a31bf0236f",
+      "name": "Leer estudiantes",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1980,
+        120
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REEMPLAZAR",
+          "name": "Google Sheets Ventanilla Unica"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEETS_DOCUMENT_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "tutores",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "ef97cbbd-6ab5-5df1-934a-43190fc0f126",
+      "name": "Leer tutores",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2200,
+        120
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REEMPLAZAR",
+          "name": "Google Sheets Ventanilla Unica"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Cruza lo que extrajo la IA con los datos reales: nada se registra si no existe en la base.\nconst norm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();\nconst d = $('Parsear respuesta').first().json;\nconst reps = $('Leer representantes').all().map(i => i.json);\nconst ests = $('Leer estudiantes').all().map(i => i.json);\nconst tuts = $('Leer tutores').all().map(i => i.json);\n\nconst rep = reps.find(r => String(r.telegram_chat_id) === d.chat_id);\nconst propios = rep ? ests.filter(e => e.representante_id === rep.representante_id) : [];\n\nlet est = null;\nconst tokens = norm(d.estudiante_nombre).split(/\\s+/).filter(Boolean);\nif (tokens.length) {\n  const cand = propios.filter(e => tokens.every(t => norm(e.nombre).includes(t)));\n  if (cand.length === 1) est = cand[0];\n} else if (propios.length === 1) {\n  est = propios[0]; // un solo hijo registrado: no hace falta el nombre\n}\nconst tutor = est ? tuts.find(t => t.tutor_id === est.tutor_id) : null;\n\nlet respuesta = d.respuesta_sugerida;\nlet completa = false;\nif (!rep) {\n  respuesta = 'Tu cuenta de Telegram no está registrada como representante. Comunícate con secretaría para registrarte.';\n} else if (d.tipo !== 'justificacion') {\n  respuesta = 'Por ahora gestiono justificaciones de faltas. Tu consulta fue registrada y secretaría te responderá.';\n} else if (!est) {\n  const nombres = propios.map(e => e.nombre).join(', ');\n  respuesta = `No identifiqué al estudiante. Tus representados registrados son: ${nombres}. ¿De quién es la falta?`;\n} else if (!d.fecha_inicio || !d.motivo) {\n  respuesta = d.respuesta_sugerida || 'Indícame la fecha de la falta y el motivo, por favor.';\n} else if (!tutor) {\n  respuesta = 'El curso no tiene tutor asignado. Secretaría revisará tu solicitud.';\n} else {\n  completa = true;\n}\n\nconst id = 'SOL-' + $now.toFormat('yyMMddHHmmss');\nreturn [{\n  json: {\n    completa,\n    respuesta,\n    solicitud_id: id,\n    fecha_registro: $now.toISO(),\n    tipo: d.tipo,\n    chat_id_representante: d.chat_id,\n    representante_nombre: rep?.nombre ?? d.nombre_telegram,\n    estudiante_id: est?.estudiante_id ?? '',\n    estudiante_nombre: est?.nombre ?? d.estudiante_nombre ?? '',\n    curso: est?.curso ?? '',\n    fecha_inicio: d.fecha_inicio ?? '',\n    fecha_fin: d.fecha_fin ?? d.fecha_inicio ?? '',\n    motivo: d.motivo ?? '',\n    tiene_certificado: !!d.tiene_certificado_medico,\n    tutor_nombre: tutor?.nombre ?? '',\n    tutor_chat_id: tutor ? String(tutor.telegram_chat_id) : '',\n  },\n}];\n"
+      },
+      "id": "46846c36-b4dd-5a09-b408-53d995638d38",
+      "name": "Validar contra la base",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2420,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "023a43ec-850d-599d-861c-7de9b1f0f61c",
+              "leftValue": "={{ $json.completa }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d23f4283-f345-50f9-b087-dc059fe4fc77",
+      "name": "¿Justificación completa?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id_representante }}",
+        "text": "={{ $json.respuesta }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "eb9a307f-008c-57ff-a5d9-621caf213c5b",
+      "name": "Pedir aclaración",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2860,
+        260
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "REEMPLAZAR",
+          "name": "Telegram Ventanilla Unica"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEETS_DOCUMENT_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "solicitudes",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "solicitud_id": "={{ $json.solicitud_id }}",
+            "fecha_registro": "={{ $json.fecha_registro }}",
+            "tipo": "={{ $json.tipo }}",
+            "chat_id_representante": "={{ $json.chat_id_representante }}",
+            "estudiante_id": "={{ $json.estudiante_id }}",
+            "estudiante_nombre": "={{ $json.estudiante_nombre }}",
+            "fecha_inicio": "={{ $json.fecha_inicio }}",
+            "fecha_fin": "={{ $json.fecha_fin }}",
+            "motivo": "={{ $json.motivo }}",
+            "tiene_certificado": "={{ String($json.tiene_certificado) }}",
+            "tutor_chat_id": "={{ $json.tutor_chat_id }}",
+            "estado": "pendiente",
+            "decidido_por": "",
+            "fecha_decision": ""
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "solicitud_id",
+              "displayName": "solicitud_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "fecha_registro",
+              "displayName": "fecha_registro",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "tipo",
+              "displayName": "tipo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "chat_id_representante",
+              "displayName": "chat_id_representante",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "estudiante_id",
+              "displayName": "estudiante_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "estudiante_nombre",
+              "displayName": "estudiante_nombre",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "fecha_inicio",
+              "displayName": "fecha_inicio",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "fecha_fin",
+              "displayName": "fecha_fin",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "motivo",
+              "displayName": "motivo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "tiene_certificado",
+              "displayName": "tiene_certificado",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "tutor_chat_id",
+              "displayName": "tutor_chat_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "estado",
+              "displayName": "estado",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "decidido_por",
+              "displayName": "decidido_por",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "fecha_decision",
+              "displayName": "fecha_decision",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b7ee9e19-04e4-58e7-9f68-95b24a2ab8f2",
+      "name": "Registrar solicitud",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2860,
+        40
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REEMPLAZAR",
+          "name": "Google Sheets Ventanilla Unica"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Validar contra la base').item.json.chat_id_representante }}",
+        "text": "=Recibido ✅\nSolicitud: {{ $('Validar contra la base').item.json.solicitud_id }}\nEstudiante: {{ $('Validar contra la base').item.json.estudiante_nombre }}\nFechas: {{ $('Validar contra la base').item.json.fecha_inicio }} a {{ $('Validar contra la base').item.json.fecha_fin }}\nMotivo: {{ $('Validar contra la base').item.json.motivo }}\n\nLa enviamos a {{ $('Validar contra la base').item.json.tutor_nombre }} para su aprobación. Te avisaremos aquí.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "a43dbf0d-a5f3-55ad-acf1-730db8fbc450",
+      "name": "Confirmar al representante",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3080,
+        40
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "REEMPLAZAR",
+          "name": "Telegram Ventanilla Unica"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Validar contra la base').item.json.tutor_chat_id }}",
+        "text": "=📋 Nueva justificación {{ $('Validar contra la base').item.json.solicitud_id }}\nEstudiante: {{ $('Validar contra la base').item.json.estudiante_nombre }} ({{ $('Validar contra la base').item.json.curso }})\nRepresentante: {{ $('Validar contra la base').item.json.representante_nombre }}\nFechas: {{ $('Validar contra la base').item.json.fecha_inicio }} a {{ $('Validar contra la base').item.json.fecha_fin }}\nMotivo: {{ $('Validar contra la base').item.json.motivo }}\nCertificado médico: {{ $('Validar contra la base').item.json.tiene_certificado ? 'sí' : 'no' }}\n\nDatos extraídos por IA: verifica antes de decidir.",
+        "additionalFields": {
+          "appendAttribution": false
+        },
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "✅ Aprobar",
+                    "additionalFields": {
+                      "callback_data": "=aprobar:{{ $('Validar contra la base').item.json.solicitud_id }}"
+                    }
+                  },
+                  {
+                    "text": "❌ Rechazar",
+                    "additionalFields": {
+                      "callback_data": "=rechazar:{{ $('Validar contra la base').item.json.solicitud_id }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "id": "d5522f9b-3181-5e3f-b4e8-9b44e92ca383",
+      "name": "Pedir aprobación al tutor",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3300,
+        40
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "REEMPLAZAR",
+          "name": "Telegram Ventanilla Unica"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const cq = $input.first().json.callback_query;\nconst [accion, solicitud_id] = String(cq.data || '').split(':');\nreturn [{\n  json: {\n    callback_id: cq.id,\n    accion,\n    solicitud_id,\n    estado_nuevo: accion === 'aprobar' ? 'aprobada' : 'rechazada',\n    tutor_chat_id: String(cq.from.id),\n    tutor_nombre: [cq.from.first_name, cq.from.last_name].filter(Boolean).join(' '),\n  },\n}];\n"
+      },
+      "id": "20fa11ff-d06a-5b91-8343-431f6297f48f",
+      "name": "Procesar decisión",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEETS_DOCUMENT_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "solicitudes",
+          "mode": "name"
+        },
+        "options": {},
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "solicitud_id",
+              "lookupValue": "={{ $json.solicitud_id }}"
+            }
+          ]
+        }
+      },
+      "id": "990bd73f-c9a3-53dd-b36a-edec56cfa2d7",
+      "name": "Buscar solicitud",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        660,
+        520
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REEMPLAZAR",
+          "name": "Google Sheets Ventanilla Unica"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "const dec = $('Procesar decisión').first().json;\nconst sol = $('Buscar solicitud').all().map(i => i.json).find(r => r.solicitud_id === dec.solicitud_id);\n\nlet valida = true, motivo = '';\nif (!['aprobar', 'rechazar'].includes(dec.accion)) { valida = false; motivo = 'Acción no reconocida'; }\nelse if (!sol) { valida = false; motivo = 'Solicitud no encontrada'; }\nelse if (String(sol.tutor_chat_id) !== dec.tutor_chat_id) { valida = false; motivo = 'Solo el tutor asignado puede decidir'; }\nelse if (sol.estado !== 'pendiente') { valida = false; motivo = `Esta solicitud ya fue ${sol.estado}`; }\n\nreturn [{ json: { ...dec, valida, motivo, solicitud: sol ?? null, fecha_decision: $now.toISO() } }];\n"
+      },
+      "id": "61fd0700-c450-53ee-8236-09500bf2d2b7",
+      "name": "Validar decisión",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "5a97742c-1a67-5422-a98b-1ef6e569d189",
+              "leftValue": "={{ $json.valida }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "4268b4c4-aa1c-5aae-8296-dfc594484b28",
+      "name": "¿Decisión válida?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEETS_DOCUMENT_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "solicitudes",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "solicitud_id": "={{ $json.solicitud_id }}",
+            "estado": "={{ $json.estado_nuevo }}",
+            "decidido_por": "={{ $json.tutor_chat_id }}",
+            "fecha_decision": "={{ $json.fecha_decision }}"
+          },
+          "matchingColumns": [
+            "solicitud_id"
+          ],
+          "schema": [
+            {
+              "id": "solicitud_id",
+              "displayName": "solicitud_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "estado",
+              "displayName": "estado",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "decidido_por",
+              "displayName": "decidido_por",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "fecha_decision",
+              "displayName": "fecha_decision",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b9067de7-490b-5f91-89b0-3e4d8325b310",
+      "name": "Actualizar estado",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1320,
+        440
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "REEMPLAZAR",
+          "name": "Google Sheets Ventanilla Unica"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "callback",
+        "queryId": "={{ $('Validar decisión').item.json.callback_id }}",
+        "additionalFields": {
+          "text": "=Solicitud {{ $('Validar decisión').item.json.solicitud_id }} {{ $('Validar decisión').item.json.estado_nuevo }}"
+        }
+      },
+      "id": "2b87a284-5c97-5836-a1c6-cac02ca907c9",
+      "name": "Responder botón",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1540,
+        440
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "REEMPLAZAR",
+          "name": "Telegram Ventanilla Unica"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Validar decisión').item.json.solicitud.chat_id_representante }}",
+        "text": "={{ $('Validar decisión').item.json.estado_nuevo === 'aprobada' ? '✅' : '❌' }} Tu justificación {{ $('Validar decisión').item.json.solicitud_id }} para {{ $('Validar decisión').item.json.solicitud.estudiante_nombre }} fue {{ $('Validar decisión').item.json.estado_nuevo }} por el tutor/a.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "7121f173-3c4c-5aaf-b2da-251479406a87",
+      "name": "Notificar representante",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1760,
+        440
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "REEMPLAZAR",
+          "name": "Telegram Ventanilla Unica"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.SECRETARIA_CHAT_ID }}",
+        "text": "=Registro: justificación {{ $('Validar decisión').item.json.solicitud_id }} ({{ $('Validar decisión').item.json.solicitud.estudiante_nombre }}, {{ $('Validar decisión').item.json.solicitud.fecha_inicio }} a {{ $('Validar decisión').item.json.solicitud.fecha_fin }}) {{ $('Validar decisión').item.json.estado_nuevo }} por {{ $('Validar decisión').item.json.tutor_nombre }}.",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "cf763e7f-ee84-58cc-9fed-6845f01ffcfd",
+      "name": "Notificar secretaría",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1980,
+        440
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "REEMPLAZAR",
+          "name": "Telegram Ventanilla Unica"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "callback",
+        "queryId": "={{ $json.callback_id }}",
+        "additionalFields": {
+          "text": "={{ $json.motivo }}",
+          "show_alert": true
+        }
+      },
+      "id": "cba24f84-f20f-5bd7-9851-7862c04c35c9",
+      "name": "Responder botón (rechazo)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1320,
+        620
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "REEMPLAZAR",
+          "name": "Telegram Ventanilla Unica"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "¿Es botón?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Es botón?": {
+      "main": [
+        [
+          {
+            "node": "Procesar decisión",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Preparar mensaje",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar mensaje": {
+      "main": [
+        [
+          {
+            "node": "¿Tiene foto?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Tiene foto?": {
+      "main": [
+        [
+          {
+            "node": "Descargar foto",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Construir petición LLM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Descargar foto": {
+      "main": [
+        [
+          {
+            "node": "Construir petición LLM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Construir petición LLM": {
+      "main": [
+        [
+          {
+            "node": "Clasificar y extraer (GPT-4o mini)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Clasificar y extraer (GPT-4o mini)": {
+      "main": [
+        [
+          {
+            "node": "Parsear respuesta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parsear respuesta": {
+      "main": [
+        [
+          {
+            "node": "Leer representantes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer representantes": {
+      "main": [
+        [
+          {
+            "node": "Leer estudiantes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer estudiantes": {
+      "main": [
+        [
+          {
+            "node": "Leer tutores",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer tutores": {
+      "main": [
+        [
+          {
+            "node": "Validar contra la base",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar contra la base": {
+      "main": [
+        [
+          {
+            "node": "¿Justificación completa?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Justificación completa?": {
+      "main": [
+        [
+          {
+            "node": "Registrar solicitud",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Pedir aclaración",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar solicitud": {
+      "main": [
+        [
+          {
+            "node": "Confirmar al representante",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirmar al representante": {
+      "main": [
+        [
+          {
+            "node": "Pedir aprobación al tutor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Procesar decisión": {
+      "main": [
+        [
+          {
+            "node": "Buscar solicitud",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar solicitud": {
+      "main": [
+        [
+          {
+            "node": "Validar decisión",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar decisión": {
+      "main": [
+        [
+          {
+            "node": "¿Decisión válida?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Decisión válida?": {
+      "main": [
+        [
+          {
+            "node": "Actualizar estado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder botón (rechazo)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Actualizar estado": {
+      "main": [
+        [
+          {
+            "node": "Responder botón",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Responder botón": {
+      "main": [
+        [
+          {
+            "node": "Notificar representante",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notificar representante": {
+      "main": [
+        [
+          {
+            "node": "Notificar secretaría",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Guayaquil"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}
