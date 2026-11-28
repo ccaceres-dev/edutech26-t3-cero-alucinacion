@@ -78,200 +78,19 @@ const MODELO = "($env.OPENAI_MODEL || 'gpt-4o-mini')";
 const MODELO_RESPALDO = "($env.OPENAI_MODEL_RESPALDO || 'gpt-4o')";
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 02 · Check-in de voz: nota de voz → transcripción (OpenAI) → análisis (gpt-4o-mini)
-//      → check-in → motor de riesgo
-// ─────────────────────────────────────────────────────────────────────────────
-{
-  const wh = webhook('POST /webhook/checkin', 'checkin');
-
-  const preparar = code('Preparar análisis', `
-// Entrada (JSON):
-//   moodle_userid  (obligatorio) id del alumno en Moodle
-//   nombre         (opcional)
-//   audio_base64 + mime  → se transcribe y se analiza con OpenAI (el audio NO se guarda)
-//   texto                → alternativa sin audio (va directo al análisis)
-//   analisis             → modo simulado/respaldo: se salta la IA (demo sin internet)
-const b = $json.body || {};
-if (!b.moodle_userid) throw new Error('Falta moodle_userid');
-
-if (b.analisis) return [{ json: { ...b, modo: 'simulado' } }];
-if (!b.audio_base64 && !b.texto) throw new Error('Envía audio_base64, texto o analisis');
-
-return [{ json: {
-  moodle_userid: b.moodle_userid, nombre: b.nombre || null, curso: b.curso || '9A-2026', modo: 'openai',
-  audio_base64: b.audio_base64 || null, mime: b.mime || 'audio/ogg', texto: b.texto || '',
-} }];
-`);
-
-  const usarIA = ifTrue('¿Usar OpenAI?', "={{ $json.modo === 'openai' }}");
-  const traeAudio = ifTrue('¿Trae audio?', '={{ !!$json.audio_base64 }}');
-
-  const audioArchivo = code('Audio a archivo (no se guarda)', `
-// OpenAI deduce el formato por la extensión: Telegram manda ogg/opus y la app web, webm.
-const mime = String($json.mime || 'audio/ogg').split(';')[0].trim();
-const EXT = { 'audio/ogg': 'ogg', 'audio/oga': 'ogg', 'audio/opus': 'ogg', 'audio/webm': 'webm', 'video/webm': 'webm',
-  'audio/mp4': 'm4a', 'audio/m4a': 'm4a', 'audio/x-m4a': 'm4a', 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/wav': 'wav', 'audio/x-wav': 'wav' };
-const ext = EXT[mime] || 'ogg';
-const binary = await this.helpers.prepareBinaryData(Buffer.from($json.audio_base64, 'base64'), 'nota.' + ext, mime);
-return [{ json: {}, binary: { audio: binary } }];
-`);
-
-  const transcribir = node('OpenAI: transcribir audio', 'n8n-nodes-base.httpRequest', 4.2, {
-    method: 'POST',
-    url: 'https://api.openai.com/v1/audio/transcriptions',
-    sendHeaders: true,
-    headerParameters: OPENAI_AUTH,
-    sendBody: true,
-    contentType: 'multipart-form-data',
-    bodyParameters: { parameters: [
-      { parameterType: 'formBinaryData', name: 'file', inputDataFieldName: 'audio' },
-      { name: 'model', value: "={{ $env.OPENAI_MODEL_TRANSCRIPCION || 'gpt-4o-mini-transcribe' }}" },
-    ] },
-    options: { timeout: 60000 },
-  }, { retryOnFail: true, maxTries: 2 });
-
-  const armar = code('Armar análisis', `
-// Llega la transcripción ({ text }) o, sin audio, el texto que mandó el alumno.
-const prev = $('Preparar análisis').first().json;
-const texto = String($json.text ?? prev.texto ?? '').trim();
-
-const PROMPT = \`Eres el asistente del ritual matutino de un colegio bilingüe en Quito.
-Un alumno de 12 a 17 años respondió en voz alta: "How are you feeling today, and why?".
-Puede haber respondido en inglés o en español. Recibes la TRANSCRIPCIÓN de lo que dijo
-(no el audio), así que no evalúes la pronunciación.
-
-Devuelve SOLO el JSON pedido:
-- transcripcion: la transcripción recibida, sin cambios.
-- idioma: "en" o "es".
-- nivel_cefr: nivel estimado de inglés (A1, A2, B1, B2, C1). Si habló en español, "NA".
-- consejo: UN consejo corto y amable para mejorar su inglés, a su nivel, en inglés simple,
-  seguido de la traducción al español entre paréntesis. Empieza reconociendo algo que hizo bien.
-- error_comun: etiqueta corta del error principal de gramática o vocabulario (ej. "past simple",
-  "subject-verb agreement"). "ninguno" si no hay.
-- animo: 1 (muy mal) a 5 (muy bien), según lo que dice.
-- energia: 1 a 5.
-- riesgo: "palabra_riesgo" si menciona autolesión, ideas de muerte, acoso/bullying,
-  violencia o maltrato en casa, abuso, o que alguien le hace daño. Si no, "ninguno".
-- frase_riesgo: la frase exacta que motivó el riesgo, o "".
-No diagnostiques. No inventes. Si la transcripción está vacía o no se entiende, transcripcion = "" y animo = 3.\`;
-
-const schema = {
-  type: 'object',
-  properties: {
-    transcripcion: { type: 'string' },
-    idioma: { type: 'string', enum: ['en', 'es'] },
-    nivel_cefr: { type: 'string', enum: ['A1', 'A2', 'B1', 'B2', 'C1', 'NA'] },
-    consejo: { type: 'string' },
-    error_comun: { type: 'string' },
-    animo: { type: 'integer' },
-    energia: { type: 'integer' },
-    riesgo: { type: 'string', enum: ['ninguno', 'palabra_riesgo'] },
-    frase_riesgo: { type: 'string' },
-  },
-  required: ['transcripcion', 'idioma', 'nivel_cefr', 'consejo', 'error_comun', 'animo', 'energia', 'riesgo', 'frase_riesgo'],
-  additionalProperties: false,
-};
-
-const openai = {
-  temperature: 0.2,
-  response_format: { type: 'json_schema', json_schema: { name: 'checkin', strict: true, schema } },
-  messages: [
-    { role: 'system', content: PROMPT },
-    { role: 'user', content: 'Transcripción del alumno: ' + (texto || '(vacía)') },
-  ],
-};
-// Importante: el audio no se reenvía a ningún otro nodo ni se guarda.
-return [{ json: { moodle_userid: prev.moodle_userid, nombre: prev.nombre, curso: prev.curso, texto, openai } }];
-`);
-
-  // Cascada: si el modelo principal falla o se queda sin cuota, se usa el de respaldo.
-  const llamarIA = openaiChat('OpenAI: modelo principal', 'Armar análisis', MODELO, { onError: 'continueRegularOutput' }, 30000);
-  const fallo = ifTrue('¿Falló el principal?', '={{ !$json.choices }}');
-  const respaldo = openaiChat('OpenAI: modelo de respaldo', 'Armar análisis', MODELO_RESPALDO, { retryOnFail: true, maxTries: 2 }, 30000);
-
-  const leerIA = code('Leer respuesta de OpenAI', `
-const prev = $('Armar análisis').first().json;
-const msg = $json.choices?.[0]?.message || {};
-if (msg.refusal) throw new Error('OpenAI rechazó la solicitud: ' + msg.refusal);
-const txt = msg.content || '{}';
-let analisis;
-try { analisis = JSON.parse(txt); } catch { throw new Error('OpenAI no devolvió JSON: ' + txt.slice(0, 200)); }
-// La transcripción oficial es la del servicio de transcripción, no la que reescriba el modelo
-if (prev.texto) analisis.transcripcion = prev.texto;
-return [{ json: { moodle_userid: prev.moodle_userid, nombre: prev.nombre, curso: prev.curso, analisis } }];
-`);
-
-  const normalizar = code('Normalizar + red de seguridad', `
-const j = $json;
-const a = j.analisis || {};
-const clamp = (v, d = 3) => Math.min(5, Math.max(1, Math.round(Number(v) || d)));
-
-// Red de seguridad: aunque la IA no lo marque, ciertas palabras SIEMPRE escalan al DECE.
-const RIESGO = /(suicid|matarme|me quiero morir|no quiero vivir|hacerme daño|cortarme|kill myself|want to die|hurt myself|self[- ]harm|me pegan|me golpea|abus|bullying|me molestan todos|acoso|they hit me|nobody likes me)/i;
-const texto = a.transcripcion || '';
-const riesgo = (a.riesgo === 'palabra_riesgo' || RIESGO.test(texto)) ? 'palabra_riesgo' : 'ninguno';
-
-return [{ json: {
-  moodle_userid: Number(j.moodle_userid),
-  nombre: j.nombre || null,
-  curso: j.curso || '9A-2026',
-  idioma: a.idioma === 'es' ? 'es' : 'en',
-  transcripcion: texto,
-  nivel_cefr: a.nivel_cefr || 'NA',
-  consejo: a.consejo || '',
-  error_comun: a.error_comun || 'ninguno',
-  animo: clamp(a.animo),
-  energia: clamp(a.energia),
-  riesgo,
-  frase_riesgo: a.frase_riesgo || (riesgo !== 'ninguno' ? (texto.match(RIESGO) || [''])[0] : ''),
-} }];
-`);
-
-  const guardar = sql('Guardar check-in', `
-INSERT INTO checkins (moodle_userid, nombre, idioma, transcripcion, nivel_cefr, consejo, error_comun, animo, energia, riesgo)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-ON CONFLICT (moodle_userid, fecha) DO UPDATE SET
-  nombre = EXCLUDED.nombre, idioma = EXCLUDED.idioma, transcripcion = EXCLUDED.transcripcion,
-  nivel_cefr = EXCLUDED.nivel_cefr, consejo = EXCLUDED.consejo, error_comun = EXCLUDED.error_comun,
-  animo = EXCLUDED.animo, energia = EXCLUDED.energia, riesgo = EXCLUDED.riesgo, creado = now()
-RETURNING id
-`, '={{ [$json.moodle_userid, $json.nombre, $json.idioma, $json.transcripcion, $json.nivel_cefr, $json.consejo, $json.error_comun, $json.animo, $json.energia, $json.riesgo] }}');
-
-  const riesgo = httpJson('Evaluar riesgo', `${SELF}/riesgo`,
-    "={{ JSON.stringify({ moodle_userid: $('Normalizar + red de seguridad').first().json.moodle_userid, nombre: $('Normalizar + red de seguridad').first().json.nombre, curso: $('Normalizar + red de seguridad').first().json.curso }) }}",
-    { options: { timeout: 30000 } });
-
-  // Al alumno solo le devolvemos el feedback de inglés. Las alertas NO se le muestran.
-  const respuesta = respondJson('Responder al alumno', `={{ JSON.stringify({
-  ok: true,
-  consejo: $('Normalizar + red de seguridad').first().json.consejo,
-  nivel_cefr: $('Normalizar + red de seguridad').first().json.nivel_cefr,
-  transcripcion: $('Normalizar + red de seguridad').first().json.transcripcion,
-  mensaje: 'Thanks for sharing! / ¡Gracias por compartir!',
-  _demo_alertas: $json.alertas
-}) }}`);
-
-  save('02-checkin-voz.json', workflow('02 · Check-in de voz (OpenAI)',
-    [wh, preparar, usarIA, traeAudio, audioArchivo, transcribir, armar, llamarIA, fallo, respaldo, leerIA, normalizar, guardar, riesgo, respuesta],
-    [[wh, preparar], [preparar, usarIA], [usarIA, traeAudio, 0], [usarIA, normalizar, 1],
-     [traeAudio, audioArchivo, 0], [traeAudio, armar, 1], [audioArchivo, transcribir], [transcribir, armar],
-     [armar, llamarIA], [llamarIA, fallo], [fallo, respaldo, 0], [fallo, leerIA, 1], [respaldo, leerIA], [leerIA, normalizar],
-     [normalizar, guardar], [guardar, riesgo], [riesgo, respuesta]]));
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// 03 · Motor de riesgo: historial de ánimo + asistencia de Moodle → alerta al DECE
+// 03 · Motor de riesgo (faltas) → alerta al DECE
+//   🔴 Llegó al límite de faltas del periodo (LIMITE_FALTAS, por defecto 5; justificadas o no)
+//   🟠 Faltas reiteradas sin justificar (3 o más seguidas)
 // ─────────────────────────────────────────────────────────────────────────────
 {
   const wh = webhook('POST /webhook/riesgo', 'riesgo');
 
-  const historial = sql('Historial del alumno', `
+  const contexto = sql('Contexto del alumno', `
 SELECT
-  COALESCE((SELECT json_agg(c ORDER BY c.fecha) FROM (
-      SELECT fecha::text, animo, energia, riesgo, transcripcion, nombre
-      FROM checkins WHERE moodle_userid = $1 AND fecha > CURRENT_DATE - 21) c), '[]'::json) AS historial,
   COALESCE((SELECT json_agg(DISTINCT nivel) FROM alertas
-      WHERE moodle_userid = $1 AND creado::date = CURRENT_DATE), '[]'::json) AS alertas_hoy
+      WHERE moodle_userid = $1 AND creado::date = CURRENT_DATE), '[]'::json) AS alertas_hoy,
+  (SELECT to_char(max(enviado) AT TIME ZONE 'America/Guayaquil', 'DD/MM HH24:MI') FROM avisos WHERE moodle_userid = $1) AS avisado,
+  (SELECT estado FROM solicitudes WHERE moodle_userid = $1 ORDER BY creado DESC LIMIT 1) AS ultima_solicitud
 `, '={{ [Number($json.body.moodle_userid)] }}');
 
   const asistencia = node('Moodle: asistencia (conector)', 'n8n-nodes-base.httpRequest', 4.2, {
@@ -282,50 +101,34 @@ SELECT
   const reglas = code('Reglas de riesgo', `
 const body = $('POST /webhook/riesgo').first().json.body;
 const id = Number(body.moodle_userid);
-const { historial = [], alertas_hoy = [] } = $('Historial del alumno').first().json;
+const c = $('Contexto del alumno').first().json;
+const alertasHoy = c.alertas_hoy || [];
 const asis = ($json.alumnos || []).find(a => Number(a.alumno) === id) || null;
-const nombre = body.nombre || asis?.nombre || historial.at(-1)?.nombre || ('Alumno ' + id);
+const nombre = body.nombre || asis?.nombre || ('Alumno ' + id);
 
-const hoy = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10); // hora de Quito
-const ultimo = historial.at(-1);
-const animos = historial.map(h => h.animo);
-const prom = xs => xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null;
+const LIMITE = Number($env.LIMITE_FALTAS || 5);
+const sinJust = asis?.faltas || 0, just = asis?.justificadas || 0, total = sinJust + just;
+const seguidas = asis?.faltasSeguidas || 0;
+const dm = f => f.slice(8, 10) + '/' + f.slice(5, 7);
+const familia = c.avisado
+  ? 'Familia notificada por Telegram (' + c.avisado + ')' + (c.ultima_solicitud ? '; justificación ' + c.ultima_solicitud + '.' : '; aún sin respuesta.')
+  : 'La familia aún no tiene Telegram vinculado: no se la pudo notificar.';
 
 const alertas = [];
-const add = (nivel, motivo, pregunta) => { if (!alertas_hoy.includes(nivel)) alertas.push({ nivel, motivo, pregunta }); };
+const add = (nivel, motivo, pregunta) => { if (!alertasHoy.includes(nivel)) alertas.push({ nivel, motivo, pregunta }); };
 
-// 🔴 Palabras de riesgo en el check-in de hoy: inmediata
-if (ultimo && ultimo.fecha === hoy && ultimo.riesgo !== 'ninguno') {
-  add('rojo',
-    'En su check-in de hoy mencionó algo que requiere atención inmediata: "' + (ultimo.transcripcion || '').slice(0, 160) + '"',
-    'Hola, ¿tienes unos minutos para conversar? Quería saber cómo estás de verdad.');
+if (asis && total >= LIMITE) {
+  add('rojo', 'Llegó al límite de faltas: ' + total + ' de ' + LIMITE + ' permitidas (' + sinJust + ' sin justificar, ' + just + ' justificadas). ' + familia,
+    'Citar a la familia y a la tutora para revisar la situación antes de que afecte el año lectivo.');
+}
+if (asis && seguidas >= 3) {
+  const fechas = (asis.faltasDetalle || []).slice(-seguidas).map(x => dm(x.fecha)).join(', ');
+  add('naranja', 'Faltas reiteradas sin justificar: ' + seguidas + ' seguidas (' + fechas + '). ' + familia,
+    'Llamar a la familia para conocer el motivo de las ausencias y ofrecer apoyo.');
 }
 
-// 🟠 3 check-ins seguidos con ánimo bajo (≤ 2), o caída brusca frente a su propio promedio
-const ult3 = animos.slice(-3);
-const previos = animos.slice(0, -1);
-if (ult3.length === 3 && ult3.every(a => a <= 2)) {
-  add('naranja', 'Tres check-ins seguidos con ánimo bajo (' + ult3.join(', ') + ' de 5).',
-    'He notado que estos días has estado más bajoneado/a. ¿Pasó algo que quieras contarme?');
-} else if (ultimo && ultimo.fecha === hoy && previos.length >= 3 && ultimo.animo <= prom(previos) - 2) {
-  add('naranja', 'Caída brusca de ánimo hoy (' + ultimo.animo + ' de 5; su promedio es ' + prom(previos).toFixed(1) + ').',
-    '¿Cómo te fue ayer y esta mañana? Te noto distinto/a hoy.');
-}
-
-// 🟡 Señal cruzada: ánimo a la baja + faltas sin justificar en Moodle
-const tendencia = animos.length >= 4 && prom(animos.slice(-3)) <= prom(animos.slice(0, -3)) - 1;
-if (asis && asis.faltasSeguidas >= 2 && (tendencia || ult3.some(a => a <= 2))) {
-  add('amarillo', 'Su ánimo venía bajando (' + animos.slice(-4).join(' → ') + ') y ahora lleva ' + asis.faltasSeguidas + ' faltas seguidas sin justificar en Moodle.',
-    'Llamar al representante para saber cómo está y si necesita apoyo para volver.');
-} else if (asis && asis.faltasSeguidas >= 3) {
-  add('amarillo', 'Lleva ' + asis.faltasSeguidas + ' faltas seguidas sin justificar en Moodle.',
-    'Contactar al tutor y al representante para conocer el motivo de las ausencias.');
-}
-
-return [{ json: {
-  moodle_userid: id, nombre, alertas,
-  contexto: { checkins: historial.length, animos: animos.slice(-7), asistencia: asis },
-} }];
+return [{ json: { moodle_userid: id, nombre, alertas,
+  contexto: { sin_justificar: sinJust, justificadas: just, total, limite: LIMITE, seguidas } } }];
 `);
 
   const hayAlerta = ifTrue('¿Hay alertas nuevas?', '={{ $json.alertas.length > 0 }}');
@@ -341,8 +144,8 @@ RETURNING id, nivel
 const r = $('Reglas de riesgo').first().json;
 const icono = { rojo: '🔴', naranja: '🟠', amarillo: '🟡' };
 const lineas = r.alertas.map(a => icono[a.nivel] + ' ' + a.motivo + '\\n💬 Sugerencia: ' + a.pregunta);
-const texto = '*Eight Pulse · Alerta para DECE*\\n' + r.nombre + '\\n\\n' + lineas.join('\\n\\n') +
-  '\\n\\nEsta alerta no es un diagnóstico. Revisa el panel: http://localhost:5679/webhook/panel/dece';
+const texto = '*Ventanilla Única · Alerta para el DECE*\\n' + r.nombre + '\\n\\n' + lineas.join('\\n\\n') +
+  '\\n\\nPanel: http://localhost:5679/webhook/panel/dece';
 return [{ json: { texto, enviar: Boolean($env.EVOLUTION_URL && $env.DECE_PHONE) } }];
 `);
 
@@ -358,22 +161,21 @@ return [{ json: { texto, enviar: Boolean($env.EVOLUTION_URL && $env.DECE_PHONE) 
     options: { timeout: 15000 },
   }, { continueOnFail: true });
 
-  // Telegram al DECE (flujo 07). Si no hay bot configurado, el 07 no hace nada.
   const telegram = httpJson('Telegram al DECE (flujo 07)', `${SELF}/telegram/dece`,
     '={{ JSON.stringify({ texto: $json.texto }) }}', { options: { timeout: 5000 } });
   telegram.onError = 'continueRegularOutput';
 
   const responder = respondJson('Responder', "={{ JSON.stringify($('Reglas de riesgo').first().json) }}");
 
-  save('03-motor-riesgo.json', workflow('03 · Motor de riesgo → alerta al DECE',
-    [wh, historial, asistencia, reglas, hayAlerta, guardarAlertas, armarMensaje, telegram, enviar, whatsapp, responder],
-    [[wh, historial], [historial, asistencia], [asistencia, reglas], [reglas, hayAlerta],
+  save('03-motor-riesgo.json', workflow('03 · Motor de riesgo (faltas) → alerta al DECE',
+    [wh, contexto, asistencia, reglas, hayAlerta, guardarAlertas, armarMensaje, telegram, enviar, whatsapp, responder],
+    [[wh, contexto], [contexto, asistencia], [asistencia, reglas], [reglas, hayAlerta],
      [hayAlerta, guardarAlertas, 0], [hayAlerta, responder, 1],
      [guardarAlertas, armarMensaje], [armarMensaje, telegram], [telegram, enviar], [enviar, whatsapp, 0], [enviar, responder, 1], [whatsapp, responder]]));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 04 · Paneles: DECE (individual) y docente (solo agregado)
+// 04 · Paneles: secretaría (avisos y solicitudes) y DECE (alertas por faltas)
 // ─────────────────────────────────────────────────────────────────────────────
 {
   const CSS = `
@@ -402,8 +204,6 @@ return [{ json: { texto, enviar: Boolean($env.EVOLUTION_URL && $env.DECE_PHONE) 
   const datosDece = sql('Alertas recientes', `
 SELECT a.id, a.moodle_userid, a.nombre, a.nivel, a.motivo, a.pregunta, a.estado,
        to_char(a.creado AT TIME ZONE 'America/Guayaquil', 'DD/MM HH24:MI') AS cuando,
-       COALESCE((SELECT json_agg(c.animo ORDER BY c.fecha) FROM (
-          SELECT animo, fecha FROM checkins WHERE moodle_userid = a.moodle_userid ORDER BY fecha DESC LIMIT 7) c), '[]') AS animos,
        COALESCE((SELECT json_agg(json_build_object('estado', s.estado, 'motivo', s.motivo,
                  'fechas', to_char(s.fecha_inicio, 'DD/MM') || CASE WHEN s.fecha_fin <> s.fecha_inicio THEN '–' || to_char(s.fecha_fin, 'DD/MM') ELSE '' END))
           FROM solicitudes s WHERE s.moodle_userid = a.moodle_userid AND s.creado > now() - interval '14 days'), '[]') AS justificaciones
@@ -416,79 +216,108 @@ ORDER BY CASE a.nivel WHEN 'rojo' THEN 0 WHEN 'naranja' THEN 1 ELSE 2 END, a.cre
 const CSS = ${JSON.stringify(CSS)};
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const rows = $input.all().map(i => i.json).filter(r => r.id);
-const barras = xs => '<div class="bars" title="Ánimo últimos días (1–5)">' +
-  xs.map(a => '<span style="height:' + (a * 8) + 'px"></span>').join('') + '</div>';
 const tarjetas = rows.map(r => \`
   <div class="card">
     <div class="row"><span class="name">\${esc(r.nombre)}</span><span class="chip \${r.nivel}">\${r.nivel.toUpperCase()}</span></div>
     <div class="mut">\${esc(r.cuando)} · estado: \${esc(r.estado)}</div>
     <p>\${esc(r.motivo)}</p>
-    \${barras(r.animos || [])}
     \${(r.justificaciones || []).map(j => '<div class="mut">📝 Justificación de la familia (' + esc(j.estado) + '): ' + esc(j.motivo) + ' · ' + esc(j.fechas) + '</div>').join('')}
     <div class="q">💬 \${esc(r.pregunta)}</div>
   </div>\`).join('');
-const html = '<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Eight Pulse · DECE</title>' + CSS + '</head><body><main>' +
-  '<h1>Panel DECE</h1><p class="sub">Alertas de los últimos 7 días. La IA no diagnostica: tú decides qué hacer.</p>' +
+const html = '<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Ventanilla Única · DECE</title>' + CSS + '</head><body><main>' +
+  '<h1>Panel DECE</h1><p class="sub">Alertas por faltas de los últimos 7 días: límite superado o faltas reiteradas sin justificar. Tú decides qué hacer.</p>' +
   '<div class="grid">' + (tarjetas || '<div class="card empty">Sin alertas. 🌱</div>') + '</div></main></body></html>';
 return [{ json: { html } }];
 `);
   const respDece = respondHtml('Responder HTML DECE');
 
-  // Docente
-  const whDoc = webhook('GET /webhook/panel/docente', 'panel/docente', 'GET');
-  const datosDoc = sql('Resumen agregado del curso', `
-SELECT
-  (SELECT count(*) FROM checkins WHERE fecha = CURRENT_DATE) AS checkins_hoy,
-  (SELECT round(avg(animo)::numeric, 1) FROM checkins WHERE fecha = CURRENT_DATE) AS animo_hoy,
-  (SELECT COALESCE(json_agg(d ORDER BY d.fecha), '[]') FROM (
-      SELECT fecha::text, round(avg(animo)::numeric, 1) AS animo, count(*) AS n
-      FROM checkins WHERE fecha > CURRENT_DATE - 14 GROUP BY fecha) d) AS animo_por_dia,
-  (SELECT COALESCE(json_agg(n ORDER BY n.nivel_cefr), '[]') FROM (
-      SELECT nivel_cefr, count(DISTINCT moodle_userid) AS alumnos FROM checkins
-      WHERE fecha > CURRENT_DATE - 14 AND nivel_cefr <> 'NA' GROUP BY nivel_cefr) n) AS niveles,
-  (SELECT COALESCE(json_agg(e), '[]') FROM (
-      SELECT error_comun, count(*) AS veces FROM checkins
-      WHERE fecha > CURRENT_DATE - 7 AND error_comun <> 'ninguno' GROUP BY error_comun ORDER BY 2 DESC LIMIT 5) e) AS errores
-`);
-  const htmlDoc = code('HTML panel docente', `
-const CSS = ${JSON.stringify(CSS)};
-const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const d = $json;
-const top = (d.errores || [])[0];
-const barras = (d.animo_por_dia || []).map(x => '<span title="' + x.fecha + ': ' + x.animo + '" style="height:' + (x.animo * 8) + 'px"></span>').join('');
-const niveles = (d.niveles || []).map(n => '<tr><td>' + esc(n.nivel_cefr) + '</td><td>' + n.alumnos + ' alumnos</td></tr>').join('');
-const errores = (d.errores || []).map(e => '<tr><td>' + esc(e.error_comun) + '</td><td>' + e.veces + ' veces</td></tr>').join('');
-const html = '<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Eight Pulse · Docente</title>' + CSS + '</head><body><main>' +
-  '<h1>Panel docente · 9no EGB A</h1><p class="sub">Solo datos agregados del grupo. El detalle individual de bienestar lo ve únicamente el DECE.</p>' +
-  '<div class="kpis">' +
-  '<div class="card kpi"><span class="mut">Check-ins hoy</span><b>' + (d.checkins_hoy ?? 0) + '</b></div>' +
-  '<div class="card kpi"><span class="mut">Ánimo del grupo hoy</span><b>' + (d.animo_hoy ?? '–') + ' / 5</b></div>' +
-  '<div class="card kpi"><span class="mut">Error más común (7 días)</span><b style="font-size:18px">' + esc(top ? top.error_comun : '–') + '</b></div>' +
-  '</div><div class="grid">' +
-  '<div class="card"><div class="name">Ánimo promedio del grupo (14 días)</div><div class="bars" style="height:44px">' + barras + '</div></div>' +
-  '<div class="card"><div class="name">Niveles de speaking</div><table>' + (niveles || '<tr><td class="mut">Sin datos</td></tr>') + '</table></div>' +
-  '<div class="card"><div class="name">Para la clase de mañana: errores frecuentes</div><table>' + (errores || '<tr><td class="mut">Sin datos</td></tr>') + '</table></div>' +
-  '</div></main></body></html>';
-return [{ json: { html } }];
-`);
-  const respDoc = respondHtml('Responder HTML docente');
+  // Secretaría: solicitudes de la Ventanilla Única + fichas de familias (enlace personal de Telegram)
+  // JS del navegador para la ficha (se inyecta tal cual en la página)
+  const FAMILIA_JS = `
+function enviarFicha(body) {
+  return fetch('/webhook/panel/secretaria/familia', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then(function (r) { return r.json(); })
+    .then(function (j) { if (!j.ok) { alert(j.error || 'No se pudo guardar'); return; } location.hash = 'familias'; location.reload(); })
+    .catch(function (e) { alert('Error: ' + e.message); });
+}
+function nuevaFicha() {
+  var f = document.getElementById('ficha');
+  f.reset(); f.usuario.value = '';
+  document.getElementById('fichaTitulo').textContent = 'Nueva ficha de representante';
+  filtrar('');
+}
+function editarFicha(btn) {
+  var f = document.getElementById('ficha');
+  var ids = JSON.parse(btn.getAttribute('data-ids'));
+  f.usuario.value = btn.getAttribute('data-u');
+  f.nombre.value = btn.getAttribute('data-nombre');
+  f.telefono.value = btn.getAttribute('data-tel') || '';
+  f.querySelectorAll('input[name=alumno]').forEach(function (c) { c.checked = ids.indexOf(Number(c.value)) >= 0; });
+  document.getElementById('fichaTitulo').textContent = 'Editar ficha · ' + f.usuario.value + ' (el enlace se mantiene)';
+  f.scrollIntoView({ behavior: 'smooth' });
+}
+function regenerar(u) {
+  if (confirm('¿Generar un enlace nuevo para ' + u + '? El enlace anterior dejará de funcionar para registrarse.')) enviarFicha({ accion: 'regenerar', usuario: u });
+}
+function copiar(btn) {
+  navigator.clipboard.writeText(btn.getAttribute('data-url')).then(function () { btn.textContent = '✔ Copiado'; setTimeout(function () { btn.textContent = 'Copiar'; }, 1500); });
+}
+function filtrar(t) {
+  t = t.toLowerCase();
+  document.querySelectorAll('#listaAlumnos label').forEach(function (l) { l.style.display = l.textContent.toLowerCase().indexOf(t) >= 0 ? '' : 'none'; });
+}
+document.getElementById('ficha').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var f = e.target;
+  var alumnos = Array.prototype.map.call(f.querySelectorAll('input[name=alumno]:checked'), function (c) { return { id: Number(c.value), nombre: c.getAttribute('data-nombre') }; });
+  if (!f.nombre.value.trim()) { alert('Escribe el nombre del representante'); return; }
+  if (!alumnos.length) { alert('Selecciona al menos un estudiante'); return; }
+  enviarFicha({ accion: 'guardar', usuario: f.usuario.value, nombre: f.nombre.value.trim(), telefono: f.telefono.value.trim(), alumnos: alumnos });
+});
+`;
+  const FAMILIA_CSS = `
+.btn{display:inline-block;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:4px 10px;font-size:13px;cursor:pointer}
+.btn.pri{background:#0a7cff;border-color:#0a7cff;color:#fff;font-weight:600;padding:8px 16px;font-size:14px}
+.ficha{display:grid;grid-template-columns:1fr 1fr;gap:12px}.ficha label.f{display:block;font-size:13px;color:var(--mut)}
+.ficha input[type=text],.ficha input[type=tel],.ficha input[type=search]{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
+#listaAlumnos{grid-column:1/-1;max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:4px}
+#listaAlumnos label{display:flex;gap:6px;align-items:center;font-size:14px;cursor:pointer}
+.link{font-family:ui-monospace,monospace;font-size:12px;word-break:break-all}
+`;
 
-  // Secretaría: solicitudes de la Ventanilla Única
   const whSec = webhook('GET /webhook/panel/secretaria', 'panel/secretaria', 'GET');
-  const datosSec = sql('Solicitudes', `
-SELECT id, 'SOL-' || lpad(id::text, 4, '0') AS codigo, alumno, rep_nombre, motivo, estado, decidido_por, moodle_ok,
+  const datosSec = sql('Solicitudes y avisos', `
+SELECT
+  (SELECT count(*) FROM avisos) AS faltas_notificadas,
+  (SELECT count(DISTINCT moodle_userid) FROM avisos) AS familias_notificadas,
+  COALESCE((SELECT json_agg(f ORDER BY f.usuario) FROM (
+      SELECT r.usuario, min(r.nombre) AS nombre, min(r.codigo) AS codigo, min(r.telefono) AS telefono,
+             string_agg(r.alumno, ', ' ORDER BY r.alumno) AS hijos, json_agg(r.moodle_userid) AS ids,
+             EXISTS (SELECT 1 FROM telegram_vinculos v WHERE v.usuario = r.usuario AND v.rol = 'representante') AS vinculado
+      FROM representantes r GROUP BY r.usuario) f), '[]'::json) AS familias,
+  COALESCE((SELECT json_agg(x ORDER BY x.creado DESC) FROM (
+SELECT id, creado, 'SOL-' || lpad(id::text, 4, '0') AS codigo, alumno, rep_nombre, motivo, estado, decidido_por, moodle_ok,
        tiene_certificado, jsonb_array_length(COALESCE(sesiones, '[]')) AS n_faltas,
        to_char(fecha_inicio, 'DD/MM') || CASE WHEN fecha_fin <> fecha_inicio THEN '–' || to_char(fecha_fin, 'DD/MM') ELSE '' END AS fechas,
        to_char(creado AT TIME ZONE 'America/Guayaquil', 'DD/MM HH24:MI') AS recibida,
        to_char(fecha_decision AT TIME ZONE 'America/Guayaquil', 'DD/MM HH24:MI') AS decidida,
        round(extract(epoch FROM (fecha_decision - creado)) / 60)::int AS minutos
-FROM solicitudes ORDER BY creado DESC LIMIT 100
+FROM solicitudes ORDER BY creado DESC LIMIT 100) x), '[]'::json) AS solicitudes
 `);
   datosSec.alwaysOutputData = true;
+  // Estudiantes del curso en Moodle (para la lista de selección de la ficha)
+  const alumnosSec = node('Moodle: estudiantes del curso (conector 01)', 'n8n-nodes-base.httpRequest', 4.2, {
+    url: `${SELF}/asistencia?curso=9A-2026`, options: { timeout: 30000 },
+  }, { onError: 'continueRegularOutput' });
   const htmlSec = code('HTML panel secretaría', `
 const CSS = ${JSON.stringify(CSS)};
+const FAMILIA_CSS = ${JSON.stringify(FAMILIA_CSS)};
+const FAMILIA_JS = ${JSON.stringify(FAMILIA_JS)};
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const rows = $input.all().map(i => i.json).filter(r => r.id);
+const d = $('Solicitudes y avisos').first().json;
+const alumnosMoodle = ($json.alumnos || []).map(a => ({ id: a.alumno, nombre: a.nombre || ('Alumno ' + a.alumno) }))
+  .sort((a, b) => a.nombre.localeCompare(b.nombre));
+const rows = d.solicitudes || [];
 const color = { pendiente: 'amarillo', aprobada: 'ok', rechazada: 'rojo' };
 const n = e => rows.filter(r => r.estado === e).length;
 const tiempos = rows.filter(r => r.minutos != null).map(r => r.minutos);
@@ -500,117 +329,108 @@ const filas = rows.map(r => '<tr><td><b>' + r.codigo + '</b><div class="mut">' +
   '<td><span class="chip ' + color[r.estado] + '">' + r.estado.toUpperCase() + '</span>' +
   (r.decidido_por ? '<div class="mut">' + esc(r.decidido_por) + (r.minutos != null ? ' · ' + r.minutos + ' min' : '') + '</div>' : '') + '</td>' +
   '<td>' + (r.estado === 'aprobada' ? (r.moodle_ok ? '✅ Justificada' : '⚠️ Revisar') : '–') + '</td></tr>').join('');
+
+// Ficha de representante: nombre, teléfono y estudiantes (lista de Moodle)
+const ficha = '<div class="card" style="margin-top:14px" id="familias">' +
+  '<div class="row"><span class="name" id="fichaTitulo">Nueva ficha de representante</span>' +
+  '<button class="btn" type="button" onclick="nuevaFicha()">＋ Nueva</button></div>' +
+  '<p class="mut">Al guardar se genera su <b>enlace personal</b>. Si editas una ficha para agregar otro estudiante, el enlace se mantiene.</p>' +
+  '<form id="ficha" class="ficha"><input type="hidden" name="usuario">' +
+  '<div><label class="f">Nombre del representante</label><input type="text" name="nombre" placeholder="Ej. Lucía Ruiz" autocomplete="off"></div>' +
+  '<div><label class="f">Teléfono (opcional)</label><input type="tel" name="telefono" placeholder="Ej. 0991234567"></div>' +
+  '<div style="grid-column:1/-1"><label class="f">Estudiante(s) · lista de Moodle (' + alumnosMoodle.length + ')</label>' +
+  '<input type="search" placeholder="Buscar estudiante…" oninput="filtrar(this.value)"></div>' +
+  '<div id="listaAlumnos">' + alumnosMoodle.map(a => '<label><input type="checkbox" name="alumno" value="' + a.id + '" data-nombre="' + esc(a.nombre) + '"> ' + esc(a.nombre) + '</label>').join('') + '</div>' +
+  '<div style="grid-column:1/-1"><button class="btn pri" type="submit">Guardar y generar enlace</button></div>' +
+  '</form></div>';
+
+// Registro de familias: enlace personal de cada representante (se entrega en la matrícula)
+const bot = $env.TELEGRAM_BOT_USERNAME || 'ventanilla_unica_bot';
+const fams = d.familias || [];
+const nVinc = fams.filter(f => f.vinculado).length;
+const registro = '<div class="card" style="margin-top:14px"><div class="row"><span class="name">Registro de familias en Telegram</span>' +
+  '<span class="mut">' + nVinc + ' de ' + fams.length + ' registradas</span></div>' +
+  '<p class="mut">Cada familia recibe su enlace personal (o QR) en la matrícula. Un toque en <b>Iniciar</b> y queda vinculada a su(s) hijo(s): desde ahí recibe los avisos de faltas automáticamente.</p>' +
+  '<table><tr><th>Representante</th><th>Estudiante(s)</th><th>Enlace personal</th><th>Estado</th><th></th></tr>' +
+  fams.map(f => { const url = 'https://t.me/' + bot + '?start=' + f.codigo;
+    return '<tr><td>' + esc(f.nombre) + '<div class="mut">' + esc(f.usuario) + (f.telefono ? ' · ' + esc(f.telefono) : '') + '</div></td><td>' + esc(f.hijos) + '</td>' +
+      '<td><a class="link" href="' + url + '" target="_blank">' + esc(url) + '</a><div style="margin-top:4px">' +
+      '<button class="btn" type="button" data-url="' + url + '" onclick="copiar(this)">Copiar</button> ' +
+      '<button class="btn" type="button" onclick="regenerar(\\'' + esc(f.usuario) + '\\')">↻ Nuevo enlace</button></div></td>' +
+      '<td>' + (f.vinculado ? '✅ Registrada' : '⏳ Pendiente') + '</td>' +
+      '<td><button class="btn" type="button" data-u="' + esc(f.usuario) + '" data-nombre="' + esc(f.nombre) + '" data-tel="' + esc(f.telefono || '') +
+      '" data-ids="' + esc(JSON.stringify(f.ids || [])) + '" onclick="editarFicha(this)">✎ Editar / agregar estudiante</button></td></tr>'; }).join('') + '</table></div>';
+
 const html = '<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Ventanilla Única · Secretaría</title>' + CSS +
-  '<style>.ok{background:var(--ok)}</style></head><body><main>' +
-  '<h1>Ventanilla Única · Secretaría</h1><p class="sub">Justificaciones recibidas por Telegram. La IA prepara los datos; la tutora aprueba; Moodle se actualiza solo.</p>' +
+  '<style>.ok{background:var(--ok)}' + FAMILIA_CSS + '</style></head><body><main>' +
+  '<h1>Ventanilla Única · Secretaría</h1><p class="sub">Moodle registra la falta → el sistema avisa a la familia → la IA prepara la justificación → la tutora aprueba → Moodle se actualiza solo.</p>' +
   '<div class="kpis">' +
+  '<div class="card kpi"><span class="mut">Faltas notificadas a familias</span><b>' + (d.faltas_notificadas ?? 0) + '</b><span class="mut">' + (d.familias_notificadas ?? 0) + ' familia(s)</span></div>' +
   '<div class="card kpi"><span class="mut">Pendientes</span><b>' + n('pendiente') + '</b></div>' +
   '<div class="card kpi"><span class="mut">Aprobadas</span><b>' + n('aprobada') + '</b></div>' +
   '<div class="card kpi"><span class="mut">Rechazadas</span><b>' + n('rechazada') + '</b></div>' +
-  '<div class="card kpi"><span class="mut">Tiempo medio de respuesta</span><b>' + (prom == null ? '–' : prom + ' min') + '</b></div>' +
+  '<div class="card kpi"><span class="mut">Tiempo medio de aprobación</span><b>' + (prom == null ? '–' : prom + ' min') + '</b></div>' +
   '</div><div class="card"><table><tr><th>Solicitud</th><th>Alumno / representante</th><th>Faltas</th><th>Motivo</th><th>Estado</th><th>Moodle</th></tr>' +
-  (filas || '<tr><td colspan="6" class="mut">Aún no hay solicitudes.</td></tr>') + '</table></div></main></body></html>';
+  (filas || '<tr><td colspan="6" class="mut">Aún no hay solicitudes.</td></tr>') + '</table></div>' +
+  ficha + registro + '<script>' + FAMILIA_JS + '</script></main></body></html>';
 return [{ json: { html } }];
 `);
   const respSec = respondHtml('Responder HTML secretaría');
 
-  save('04-paneles.json', workflow('04 · Paneles DECE, docente y secretaría',
-    [whDece, datosDece, htmlDece, respDece, whDoc, datosDoc, htmlDoc, respDoc, whSec, datosSec, htmlSec, respSec],
-    [[whDece, datosDece], [datosDece, htmlDece], [htmlDece, respDece], [whDoc, datosDoc], [datosDoc, htmlDoc], [htmlDoc, respDoc],
-     [whSec, datosSec], [datosSec, htmlSec], [htmlSec, respSec]]));
+  // Guardar ficha / generar enlace nuevo
+  const whFam = webhook('POST /webhook/panel/secretaria/familia', 'panel/secretaria/familia');
+  const validarFam = code('Validar ficha', `
+const b = $json.body || {};
+const usuario = String(b.usuario || '').trim().toLowerCase();
+if (usuario && !/^rep[0-9]+$/.test(usuario)) return [{ json: { ok: false, error: 'Usuario no válido' } }];
+if (b.accion === 'regenerar') {
+  if (!usuario) return [{ json: { ok: false, error: 'Falta el usuario' } }];
+  return [{ json: { ok: true, accion: 'regenerar', usuario } }];
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// 06 · App de check-in (respaldo de la web): graba la voz en el navegador y la envía a /checkin
-// ─────────────────────────────────────────────────────────────────────────────
-{
-  const wh = webhook('GET /webhook/app', 'app', 'GET');
-  const asistencia = node('Moodle: alumnos del curso', 'n8n-nodes-base.httpRequest', 4.2, {
-    url: `${SELF}/asistencia?curso=9A-2026`, options: { timeout: 30000 },
-  });
-  const html = code('HTML app de check-in', `
-const alumnos = ($json.alumnos || []).map(a => ({ id: a.alumno, nombre: a.nombre })).sort((a, b) => a.nombre.localeCompare(b.nombre));
-const page = \`<!doctype html><html lang="es"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Good morning, Eight!</title>
-<style>
-  :root{--bg:#f7f7f5;--card:#fff;--ink:#1d1d1f;--mut:#6e6e73;--acc:#0a7cff;--rec:#d92d20}
-  @media (prefers-color-scheme:dark){:root{--bg:#111113;--card:#1c1c1f;--ink:#f2f2f2;--mut:#a1a1a6}}
-  body{margin:0;font:16px/1.5 system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--ink);display:grid;place-items:center;min-height:100vh}
-  main{width:min(460px,92vw);background:var(--card);border-radius:20px;padding:28px;box-shadow:0 10px 40px #0001;text-align:center}
-  h1{margin:0 0 4px;font-size:26px}.q{font-size:20px;margin:18px 0}.mut{color:var(--mut);font-size:14px}
-  select{width:100%;padding:10px;border-radius:10px;font-size:16px;margin:8px 0 4px}
-  button{border:0;border-radius:999px;font-size:18px;font-weight:600;padding:16px 28px;margin:10px 4px;cursor:pointer;background:var(--acc);color:#fff}
-  button.rec{background:var(--rec)}button:disabled{opacity:.4}
-  #out{margin-top:18px;text-align:left;white-space:pre-wrap}.tip{background:#0a7cff14;border-radius:12px;padding:12px 14px}
-</style></head><body><main>
-<h1>Good morning! ☀️</h1><p class="mut">Ritual de Positivismo y Felicidad · 30 segundos</p>
-<select id="alumno">\${alumnos.map(a => '<option value="' + a.id + '">' + a.nombre + '</option>').join('')}</select>
-<p class="q"><b>How are you feeling today, and why?</b></p>
-<p class="mut">Puedes responder en español si lo prefieres.</p>
-<button id="btn">🎙️ Hablar</button>
-<div id="out"></div>
-<script>
-const btn = document.getElementById('btn'), out = document.getElementById('out');
-let rec, chunks = [], timer;
-btn.onclick = async () => {
-  if (rec && rec.state === 'recording') { rec.stop(); return; }
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    rec = new MediaRecorder(stream); chunks = [];
-    rec.ondataavailable = e => chunks.push(e.data);
-    rec.onstop = async () => {
-      clearTimeout(timer); stream.getTracks().forEach(t => t.stop());
-      btn.className = ''; btn.textContent = '⏳ Analizando...'; btn.disabled = true;
-      const blob = new Blob(chunks, { type: rec.mimeType || 'audio/webm' });
-      const b64 = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result.split(',')[1]); f.readAsDataURL(blob); });
-      const sel = document.getElementById('alumno');
-      try {
-        const res = await fetch('/webhook/checkin', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ moodle_userid: Number(sel.value), nombre: sel.selectedOptions[0].text, audio_base64: b64, mime: blob.type.split(';')[0] }) });
-        const j = await res.json();
-        out.innerHTML = j.ok ? '<p class="mut">You said:</p><p>“' + (j.transcripcion || '') + '”</p><div class="tip">💡 ' + (j.consejo || '') + '</div><p class="mut">Nivel estimado: ' + j.nivel_cefr + ' · ' + j.mensaje + '</p>'
-                             : '<p>No se pudo analizar. Intenta de nuevo.</p>';
-      } catch (e) { out.textContent = 'Error: ' + e.message; }
-      btn.disabled = false; btn.textContent = '🎙️ Hablar otra vez';
-    };
-    rec.start(); btn.className = 'rec'; btn.textContent = '⏹️ Terminar'; out.textContent = '';
-    timer = setTimeout(() => rec.state === 'recording' && rec.stop(), 30000);
-  } catch (e) { out.textContent = 'No hay acceso al micrófono: ' + e.message + ' (usa http://localhost o https)'; }
-};
-</script></main></body></html>\`;
-return [{ json: { html: page } }];
+const nombre = String(b.nombre || '').trim().slice(0, 120);
+const telefono = String(b.telefono || '').replace(/[^0-9+]/g, '').slice(0, 20);
+const alumnos = (Array.isArray(b.alumnos) ? b.alumnos : [])
+  .map(a => ({ id: Number(a.id), nombre: String(a.nombre || '').slice(0, 120) })).filter(a => a.id > 0);
+if (!nombre) return [{ json: { ok: false, error: 'Falta el nombre del representante' } }];
+if (!alumnos.length) return [{ json: { ok: false, error: 'Selecciona al menos un estudiante' } }];
+return [{ json: { ok: true, accion: 'guardar', usuario, nombre, telefono, alumnos } }];
 `);
-  const resp = respondHtml('Responder app');
-  save('06-app-checkin.json', workflow('06 · App de check-in (respaldo)',
-    [wh, asistencia, html, resp], [[wh, asistencia], [asistencia, html], [html, resp]]));
+  const fichaOk = ifTrue('¿Ficha válida?', '={{ $json.ok }}');
+  const esRegenerar = ifTrue('¿Nuevo enlace?', "={{ $json.accion === 'regenerar' }}");
+  // Código del enlace: aleatorio (gen_random_uuid), no se puede adivinar
+  const regenerar = sql('Generar enlace nuevo', `
+UPDATE representantes SET codigo = 'f' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 9)
+WHERE usuario = $1
+RETURNING usuario, codigo
+`, '={{ [$json.usuario] }}');
+  const guardarFam = sql('Guardar ficha', `
+WITH datos AS (
+  SELECT COALESCE(NULLIF($1, ''), 'rep' || lpad((COALESCE((SELECT max(substring(usuario FROM 4)::int) FROM representantes
+         WHERE usuario ~ '^rep[0-9]+$'), 0) + 1)::text, 2, '0')) AS usuario
+), cod AS (
+  SELECT COALESCE((SELECT min(r.codigo) FROM representantes r, datos d WHERE r.usuario = d.usuario),
+                  'f' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 9)) AS codigo
+), sel AS (
+  SELECT a.id, a.nombre FROM json_to_recordset($4::json) AS a(id int, nombre text)
+), quitar AS (   -- al editar: los estudiantes desmarcados dejan de estar asociados
+  DELETE FROM representantes r USING datos d WHERE r.usuario = d.usuario AND r.moodle_userid NOT IN (SELECT id FROM sel)
+)
+INSERT INTO representantes (usuario, nombre, telefono, moodle_userid, alumno, codigo)
+SELECT d.usuario, $2, NULLIF($3, ''), s.id, s.nombre, c.codigo FROM datos d, cod c, sel s
+ON CONFLICT (usuario, moodle_userid) DO UPDATE SET nombre = EXCLUDED.nombre, telefono = EXCLUDED.telefono, alumno = EXCLUDED.alumno
+RETURNING usuario, codigo
+`, '={{ [$json.usuario, $json.nombre, $json.telefono, JSON.stringify($json.alumnos)] }}');
+  const famResp = respondJson('Responder ficha', '={{ JSON.stringify({ ok: true, usuario: $json.usuario, codigo: $json.codigo }) }}');
+  const famError = respondJson('Responder error de ficha', '={{ JSON.stringify({ ok: false, error: $json.error }) }}');
+
+  save('04-paneles.json', workflow('04 · Paneles: secretaría (fichas de familias) y DECE',
+    [whSec, datosSec, alumnosSec, htmlSec, respSec, whFam, validarFam, fichaOk, esRegenerar, regenerar, guardarFam, famResp, famError,
+     whDece, datosDece, htmlDece, respDece],
+    [[whSec, datosSec], [datosSec, alumnosSec], [alumnosSec, htmlSec], [htmlSec, respSec],
+     [whFam, validarFam], [validarFam, fichaOk], [fichaOk, esRegenerar, 0], [fichaOk, famError, 1],
+     [esRegenerar, regenerar, 0], [esRegenerar, guardarFam, 1], [regenerar, famResp], [guardarFam, famResp],
+     [whDece, datosDece], [datosDece, htmlDece], [htmlDece, respDece]]));
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// 05 · Barrido diario: evalúa a TODOS los alumnos (detecta faltas aunque no hagan check-in)
-// ─────────────────────────────────────────────────────────────────────────────
-{
-  const cron = node('Lunes a viernes 10:00', 'n8n-nodes-base.scheduleTrigger', 1.2, {
-    rule: { interval: [{ field: 'cronExpression', expression: '0 10 * * 1-5' }] },
-  });
-  const manual = node('POST /webhook/barrido', 'n8n-nodes-base.webhook', 2,
-    { httpMethod: 'POST', path: 'barrido', responseMode: 'lastNode', options: {} }, { webhookId: 'eight-pulse-barrido' });
-  const asistencia = node('Moodle: asistencia del curso', 'n8n-nodes-base.httpRequest', 4.2, {
-    url: `${SELF}/asistencia?curso=9A-2026`, options: { timeout: 30000 },
-  });
-  const separar = code('Un item por alumno', `
-return ($json.alumnos || []).map(a => ({ json: { moodle_userid: a.alumno, nombre: a.nombre, curso: '9A-2026' } }));
-`);
-  const evaluar = httpJson('Evaluar riesgo (cada alumno)', `${SELF}/riesgo`, '={{ JSON.stringify($json) }}');
-  const resumen = code('Resumen', `
-const r = $input.all().map(i => i.json);
-const conAlerta = r.filter(x => (x.alertas || []).length);
-return [{ json: { evaluados: r.length, con_alerta: conAlerta.map(x => ({ nombre: x.nombre, niveles: x.alertas.map(a => a.nivel) })) } }];
-`);
-  save('05-barrido-diario.json', workflow('05 · Barrido diario de riesgo',
-    [cron, manual, asistencia, separar, evaluar, resumen],
-    [[cron, asistencia], [manual, asistencia], [asistencia, separar], [separar, evaluar], [evaluar, resumen]]));
-}
-
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helpers compartidos por 07 y 08 (Telegram y Moodle)
@@ -644,7 +464,6 @@ const switchPor = (name, outputs, expr) => node(name, 'n8n-nodes-base.switch', 3
 // 07 · Bot de Telegram (un solo bot para todos):
 //   - Representante: justifica faltas (→ 08 Ventanilla Única)
 //   - Tutor/a: aprueba o rechaza con un botón (→ 08)
-//   - Alumno: nota de voz del ritual (→ 02 check-in, valor agregado de inglés)
 //   - DECE: recibe las alertas del motor de riesgo (03)
 // Sin https ni túnel: n8n consulta a Telegram cada 3 s (getUpdates) y reenvía
 // cada update a /webhook/telegram. Con https se puede usar el webhook directo.
@@ -674,8 +493,14 @@ return res.map(u => ({ json: u }));
   // ── Procesar un update ──
   const wh = node('POST /webhook/telegram', 'n8n-nodes-base.webhook', 2,
     { httpMethod: 'POST', path: 'telegram', responseMode: 'onReceived', options: {} }, { webhookId: 'eight-pulse-telegram' });
+  // Cada update de Telegram se procesa UNA sola vez (dos sondeos pueden cruzarse y traer el mismo)
+  const unaVez = sql('¿Ya procesado?', `
+WITH ins AS (INSERT INTO telegram_updates (update_id) VALUES ($1) ON CONFLICT DO NOTHING RETURNING update_id)
+SELECT (SELECT count(*) FROM ins)::int AS nuevo
+`, '={{ [Number($json.body.update_id || 0)] }}');
   const leer = code('Leer mensaje', `
-const u = $json.body || {};
+if (!Number($json.nuevo)) return [];        // ya se procesó este update: no responder dos veces
+const u = $('POST /webhook/telegram').first().json.body || {};
 if (u.callback_query) {                     // botón Aprobar / Rechazar
   const c = u.callback_query;
   return [{ json: { chat_id: c.from.id, quien: [c.from.first_name, c.from.last_name].filter(Boolean).join(' '),
@@ -683,6 +508,8 @@ if (u.callback_query) {                     // botón Aprobar / Rechazar
 }
 const m = u.message;
 if (!m) return [];
+// En grupos solo vale /dece (el grupo recibe las alertas). Lo demás se hace en chat privado con el bot.
+if (m.chat.type !== 'private' && !/^\\/dece\\b/i.test(m.text || '')) return [];
 const doc = m.document && /^(image\\/|application\\/pdf)/.test(m.document.mime_type || '') ? m.document.file_id : null;
 return [{ json: {
   chat_id: m.chat.id,
@@ -715,24 +542,19 @@ const u = t.match(/^\\/(?:start|soy)\\s+(\\S+)/i)?.[1] || (!v && /^[a-z0-9._-]{3
 if (u) return r('vincular', { usuario: u.toLowerCase() });
 
 if (!v) return r('responder', { respuesta:
-  '👋 ¡Hola! Soy la Ventanilla Única de Eight Academy.\\n\\nPara empezar, escríbeme tu usuario:\\n• Representante: rep + número (ej. rep07)\\n• Tutor/a: tu usuario de Moodle\\n• Estudiante: tu usuario de Moodle (ej. est01)' });
+  '👋 ¡Hola! Soy la Ventanilla Única de Eight Academy.\\n\\nPara empezar, escríbeme tu usuario:\\n• Representante: rep + número (ej. rep07)\\n• Tutor/a: tu usuario de Moodle (ej. tutor9a)' });
 
 if (v.rol === 'representante') {
   if ((t && !t.startsWith('/')) || m.foto) return r('ventanilla', { texto: t, foto: m.foto });
   return r('responder', { respuesta: '👋 Hola, ' + primer(v.nombre) + '.\\nPara justificar una falta, cuéntame qué pasó. Por ejemplo:\\n"Mateo faltó el miércoles y jueves por gripe"\\n\\nSi tienes certificado médico, envíame la foto con el mensaje.' });
 }
-if (v.rol === 'alumno') {
-  if (m.voz) return r('voz', { file_id: m.voz, mime: m.mime });
-  if (t && !t.startsWith('/')) return r('texto', { texto: t });
-  return r('responder', { respuesta: '☀️ Good morning, ' + primer(v.nombre) + '!\\nSend me a voice note: How are you feeling today, and why?\\n(Puedes responder en español.)' });
-}
 if (v.rol === 'tutor') return r('responder', { respuesta: '👩‍🏫 Aquí te llegarán las justificaciones de tu curso con los botones Aprobar / Rechazar.\\nPanel: http://localhost:5679/webhook/panel/secretaria' });
-return r('responder', { respuesta: '🧭 Aquí recibirás las alertas de bienestar del DECE.\\nPanel: http://localhost:5679/webhook/panel/dece' });
+return r('responder', { respuesta: '🧭 Aquí recibirás las alertas del DECE por faltas reiteradas o límite de faltas.\\nPanel: http://localhost:5679/webhook/panel/dece' });
 `);
 
-  // 0 dece · 1 vincular · 2 check-in · 3 ventanilla · 4 decisión · 5 responder
-  const ruta = switchPor('¿Qué hacer?', 6,
-    "={{ ({ dece: 0, vincular: 1, voz: 2, texto: 2, ventanilla: 3, decision: 4 })[$json.accion] ?? 5 }}");
+  // 0 dece · 1 vincular · 2 ventanilla · 3 decisión · 4 responder
+  const ruta = switchPor('¿Qué hacer?', 5,
+    "={{ ({ dece: 0, vincular: 1, ventanilla: 2, decision: 3 })[$json.accion] ?? 4 }}");
 
   // DECE
   const guardarDece = sql('Registrar chat del DECE', `
@@ -747,7 +569,8 @@ return [{ json: { chat_id: $('Decidir').first().json.chat_id,
 
   // Vincular: ¿representante (base propia) o usuario de Moodle (alumno / tutor / DECE)?
   const esRep = sql('¿Es representante?',
-    'SELECT usuario, nombre, moodle_userid FROM representantes WHERE usuario = $1', '={{ [$json.usuario] }}');
+    // El enlace personal trae el código de la familia (?start=f3a9…); "rep07" queda como respaldo para la demo
+    'SELECT usuario, nombre, moodle_userid FROM representantes WHERE codigo = $1 OR usuario = $1', '={{ [$json.usuario] }}');
   esRep.alwaysOutputData = true;
   const curso = moodleGet('Moodle: curso', 'core_course_get_courses_by_field',
     { field: 'shortname', value: '9A-2026' });
@@ -759,21 +582,22 @@ const reps = $('¿Es representante?').all().map(i => i.json).filter(x => x.usuar
 const users = $input.all().map(i => i.json).filter(x => x && x.id);
 if (reps.length) {
   const hijos = reps.map(x => users.find(u => u.id === Number(x.moodle_userid))?.firstname).filter(Boolean);
-  return [{ json: { chat_id: d.chat_id, rol: 'representante', usuario: d.usuario, moodle_userid: 0, nombre: reps[0].nombre,
+  return [{ json: { chat_id: d.chat_id, rol: 'representante', usuario: reps[0].usuario, moodle_userid: 0, nombre: reps[0].nombre,
     respuesta: '✅ ¡Listo, ' + reps[0].nombre.split(' ')[0] + '! Quedaste registrado/a como representante de ' + hijos.join(' y ') + '.\\n\\n' +
-      'Cuando tu hijo/a falte, escríbeme qué pasó (ej. "faltó ayer por gripe") y, si tienes, la foto del certificado. ' +
-      'Yo preparo la solicitud y la tutora la aprueba desde aquí. Te aviso cuando quede registrada en el sistema del colegio.' } }];
+      'Cuando el colegio registre una falta en el sistema, te avisaré por aquí. Solo responde con el motivo (ej. "tuvo gripe") y, si tienes, la foto del certificado. ' +
+      'La tutora lo aprueba desde su celular y queda registrado en el sistema del colegio.' } }];
 }
 const u = users.find(x => x.username === d.usuario);
 if (!u) return [{ json: { chat_id: d.chat_id, rol: '', usuario: d.usuario, moodle_userid: 0, nombre: null,
   respuesta: '🤔 No encontré el usuario "' + d.usuario + '". Revísalo y escríbelo otra vez.' } }];
 const roles = (u.roles || []).map(x => x.shortname);
-const rol = roles.includes('student') ? 'alumno' : roles.includes('editingteacher') ? 'tutor' : 'dece';
+if (roles.includes('student')) return [{ json: { chat_id: d.chat_id, rol: '', usuario: d.usuario, moodle_userid: 0, nombre: null,
+  respuesta: '👋 Este canal es para familias, tutores y DECE. Pídele a tu representante que se registre.' } }];
+const rol = roles.includes('editingteacher') ? 'tutor' : 'dece';
 const nombre = u.fullname || (u.firstname + ' ' + u.lastname);
 const textos = {
-  alumno: '✅ ¡Listo, ' + u.firstname + '!\\n\\n☀️ Cada mañana mándame una nota de voz de 30 segundos:\\nHow are you feeling today, and why?\\n\\nTe devuelvo un consejo de inglés a tu nivel. Tu audio no se guarda.',
   tutor: '✅ ¡Listo, ' + u.firstname + '! Quedaste registrado/a como tutor/a.\\nAquí te llegarán las justificaciones de tus estudiantes con los botones Aprobar / Rechazar. Al aprobar, Moodle se actualiza solo.',
-  dece: '✅ ¡Listo, ' + u.firstname + '! Quedaste registrado/a en el DECE.\\nAquí recibirás las alertas de bienestar. La IA no diagnostica: tú decides.',
+  dece: '✅ ¡Listo, ' + u.firstname + '! Quedaste registrado/a en el DECE.\\nAquí recibirás las alertas por faltas reiteradas o por llegar al límite de faltas. Tú decides qué hacer.',
 };
 return [{ json: { chat_id: d.chat_id, rol, usuario: d.usuario, moodle_userid: u.id, nombre, respuesta: textos[rol] } }];
 `);
@@ -790,34 +614,6 @@ ON CONFLICT (chat_id) DO NOTHING
 `, '={{ [$json.chat_id, $json.moodle_userid, $json.nombre, $json.rol, $json.usuario] }}');
   guardarVinculo.alwaysOutputData = true;
   const tomarResp = code('Respuesta del vínculo', `return [{ json: $('Resultado del vínculo').first().json }];`);
-
-  // Check-in del alumno (valor agregado: inglés + bienestar)
-  const esVoz = ifTrue('¿Nota de voz?', "={{ $json.accion === 'voz' }}");
-  const getFile = node('Telegram: ubicar audio', 'n8n-nodes-base.httpRequest', 4.2, {
-    url: `={{ ${TG} + '/getFile?file_id=' + $json.file_id }}`, options: { timeout: 10000 },
-  });
-  const bajar = node('Telegram: descargar audio', 'n8n-nodes-base.httpRequest', 4.2, {
-    url: "={{ 'https://api.telegram.org/file/bot' + $env.TELEGRAM_BOT_TOKEN + '/' + $json.result.file_path }}",
-    options: { timeout: 20000, response: { response: { responseFormat: 'file' } } },
-  });
-  const aBase64 = code('Audio a base64 (no se guarda)', `
-const d = $('Decidir').first().json;
-const buf = await this.helpers.getBinaryDataBuffer(0, 'data');
-return [{ json: { chat_id: d.chat_id, moodle_userid: d.moodle_userid, nombre: d.nombre,
-  audio_base64: buf.toString('base64'), mime: d.mime } }];
-`);
-  const checkin = httpJson('Check-in (flujo 02)', `${SELF}/checkin`,
-    '={{ JSON.stringify({ moodle_userid: $json.moodle_userid, nombre: $json.nombre, audio_base64: $json.audio_base64, mime: $json.mime, texto: $json.texto }) }}',
-    { options: { timeout: 90000 } });
-  checkin.onError = 'continueRegularOutput';
-  const feedback = code('Feedback de inglés', `
-const d = $('Decidir').first().json;
-const r = $json;
-const respuesta = r.ok
-  ? '🗣️ You said:\\n"' + (r.transcripcion || '') + '"\\n\\n💡 ' + (r.consejo || '') + '\\n\\n📈 Nivel estimado: ' + r.nivel_cefr + '\\n' + r.mensaje
-  : '😕 No pude analizar tu audio. Intenta otra vez en un momento.';
-return [{ json: { chat_id: d.chat_id, respuesta } }];
-`);
 
   // Ventanilla Única (flujo 08): justificación del representante y decisión del tutor
   const ventanilla = httpJson('Ventanilla: nueva solicitud (08)', `${SELF}/ventanilla`,
@@ -846,19 +642,17 @@ return $input.all().filter(i => i.json.chat_id).map(i => ({ json: { metodo: 'sen
 `);
   const enviarDece = telegramCall('Telegram: alerta al DECE');
 
-  const wf = workflow('07 · Bot de Telegram (representante, tutor, alumno, DECE)',
+  const wf = workflow('07 · Bot de Telegram (representante, tutor, DECE)',
     [cada3s, offset, getUpdates, separarUpd, reenviar,
-     wh, leer, vinculo, decidir, ruta, guardarDece, msgDece, esRep, curso, usuarios, resVinculo, guardarVinculo, tomarResp,
-     esVoz, getFile, bajar, aBase64, checkin, feedback, ventanilla, decision, aMensaje, enviar,
+     wh, unaVez, leer, vinculo, decidir, ruta, guardarDece, msgDece, esRep, curso, usuarios, resVinculo, guardarVinculo, tomarResp,
+     ventanilla, decision, aMensaje, enviar,
      whDece, chatsDece, armarDece, enviarDece],
     [[cada3s, offset], [offset, getUpdates], [getUpdates, separarUpd], [separarUpd, reenviar],
-     [wh, leer], [leer, vinculo], [vinculo, decidir], [decidir, ruta],
+     [wh, unaVez], [unaVez, leer], [leer, vinculo], [vinculo, decidir], [decidir, ruta],
      [ruta, guardarDece, 0], [guardarDece, msgDece], [msgDece, aMensaje],
      [ruta, esRep, 1], [esRep, curso], [curso, usuarios], [usuarios, resVinculo], [resVinculo, guardarVinculo],
      [guardarVinculo, tomarResp], [tomarResp, aMensaje],
-     [ruta, esVoz, 2], [esVoz, getFile, 0], [getFile, bajar], [bajar, aBase64], [aBase64, checkin], [esVoz, checkin, 1],
-     [checkin, feedback], [feedback, aMensaje],
-     [ruta, ventanilla, 3], [ruta, decision, 4], [ruta, aMensaje, 5],
+     [ruta, ventanilla, 2], [ruta, decision, 3], [ruta, aMensaje, 4],
      [aMensaje, enviar],
      [whDece, chatsDece], [chatsDece, armarDece], [armarDece, enviarDece]]);
   // El sondeo corre cada 3 s: no guardamos esas ejecuciones para no llenar el historial
@@ -994,16 +788,17 @@ if (a.tipo !== 'justificacion') return out(a.tipo === 'otro'
 const n = norm(a.estudiante_nombre);
 let hijo = n ? p.hijos.find(h => n.includes(norm(h.nombre).split(' ')[0])) : null;
 if (!hijo && p.hijos.length === 1) hijo = p.hijos[0];
+if (!hijo) { const conFaltas = p.hijos.filter(h => h.faltas.length); if (conFaltas.length === 1) hijo = conFaltas[0]; }
 if (!hijo) return out('¿De cuál de tus hijos/as es la justificación: ' + p.hijos.map(h => h.nombre.split(' ')[0]).join(' o ') + '? Escríbeme de nuevo con su nombre, la fecha y el motivo.');
 const nom = hijo.nombre.split(' ')[0];
 
 const pend = hijo.faltas;
 if (!pend.length) return out('✅ ' + hijo.nombre + ' no tiene faltas sin justificar en el sistema. No hace falta hacer nada. 🙂');
 const lista = pend.map(f => fmt(f.fecha)).join(', ');
-if (!a.fecha_inicio) return out('📅 ¿Qué día(s) faltó ' + nom + '? En el sistema tiene faltas sin justificar el ' + lista + '.\\nEscríbeme de nuevo con la fecha y el motivo.');
+// Sin fecha: responde al aviso del colegio → se refiere a todas sus faltas pendientes (la tutora confirma)
 if (!a.motivo) return out('📝 ¿Cuál fue el motivo de la falta de ' + nom + '? Escríbeme de nuevo con la fecha y el motivo (ej. "faltó el ' + fmt(pend[0].fecha) + ' por gripe").');
 
-const fi = a.fecha_inicio, ff = a.fecha_fin || a.fecha_inicio;
+const fi = a.fecha_inicio || pend[0].fecha, ff = a.fecha_inicio ? (a.fecha_fin || a.fecha_inicio) : pend[pend.length - 1].fecha;
 const ses = pend.filter(f => f.fecha >= fi && f.fecha <= ff);
 if (!ses.length) return out('🤔 No encuentro faltas sin justificar de ' + nom + ' ' + (fi === ff ? 'el ' + fmt(fi) : 'entre el ' + fmt(fi) + ' y el ' + fmt(ff)) +
   '. En el sistema tiene faltas el ' + lista + '. ¿Me confirmas la fecha?');
@@ -1165,4 +960,93 @@ return [{ json: { ok: v.valida, solicitud: v.s?.id, estado: v.valida ? (v.aproba
      [valida, aprobar, 0], [valida, soloAviso, 1], [soloAviso, enviarDec],
      [aprobar, porSesion, 0], [porSesion, moodleJustificar], [moodleJustificar, moodleOk], [moodleOk, actualizar],
      [aprobar, actualizar, 1], [actualizar, notificar], [notificar, enviarDec], [enviarDec, reevaluar], [reevaluar, resultadoDec]]));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 05 · Detector de faltas: Moodle registra la falta → el sistema avisa a la familia
+//      y pide la justificación; luego evalúa el riesgo (03) de cada alumno con faltas.
+//      Cada minuto (detecta las faltas apenas la tutora las marca en Moodle) o a mano: POST /webhook/barrido
+// ─────────────────────────────────────────────────────────────────────────────
+{
+  // Revisa Moodle cada minuto: la tutora marca "Ausente" y en menos de un minuto la familia recibe el aviso.
+  // (Cada falta se avisa una sola vez; las alertas al DECE no se repiten el mismo día.)
+  const cron = node('Cada minuto (Moodle)', 'n8n-nodes-base.scheduleTrigger', 1.2, {
+    rule: { interval: [{ field: 'minutes', minutesInterval: 1 }] },
+  });
+  const manual = node('POST /webhook/barrido', 'n8n-nodes-base.webhook', 2,
+    { httpMethod: 'POST', path: 'barrido', responseMode: 'lastNode', options: {} }, { webhookId: 'eight-pulse-barrido' });
+  const asistencia = node('Moodle: faltas del curso (conector 01)', 'n8n-nodes-base.httpRequest', 4.2, {
+    url: `${SELF}/asistencia?curso=9A-2026`, options: { timeout: 30000 },
+  });
+
+  // Rama A: avisar a las familias (una sola vez por falta)
+  const vinculos = sql('Representantes con Telegram', `
+SELECT r.moodle_userid, r.nombre AS rep_nombre, v.chat_id
+FROM representantes r JOIN telegram_vinculos v ON v.usuario = r.usuario AND v.rol = 'representante'
+`);
+  vinculos.alwaysOutputData = true;
+  const avisados = sql('Faltas ya notificadas', 'SELECT moodle_userid, sessionid FROM avisos');
+  avisados.alwaysOutputData = true;
+  avisados.executeOnce = true;
+  const nuevos = code('Avisos nuevos a familias', `
+const alumnos = $('Moodle: faltas del curso (conector 01)').first().json.alumnos || [];
+const reps = $('Representantes con Telegram').all().map(i => i.json).filter(r => r.chat_id);
+const ya = new Set($('Faltas ya notificadas').all().map(i => i.json).filter(x => x.sessionid).map(x => x.moodle_userid + ':' + x.sessionid));
+const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const fmt = f => { const d = new Date(f + 'T12:00:00Z'); return DIAS[d.getUTCDay()] + ' ' + d.getUTCDate() + '/' + (d.getUTCMonth() + 1); };
+const out = [];
+for (const a of alumnos) {
+  const pend = a.faltasDetalle || [];
+  const nuevas = pend.filter(f => !ya.has(a.alumno + ':' + f.sessionid));
+  if (!nuevas.length) continue;
+  for (const r of reps.filter(r => Number(r.moodle_userid) === a.alumno)) {
+    out.push({ json: { moodle_userid: a.alumno, chat_id: r.chat_id, faltas: nuevas.map(f => ({ sessionid: f.sessionid, fecha: f.fecha })),
+      metodo: 'sendMessage', payload: { chat_id: r.chat_id, text:
+        '📋 Hola, ' + String(r.rep_nombre).split(' ')[0] + '. Le escribe la Ventanilla Única de Eight Academy.\\n\\n' +
+        'En el sistema del colegio, ' + a.nombre + ' tiene ' + (pend.length === 1 ? 'una falta sin justificar' : pend.length + ' faltas sin justificar') + ':\\n' +
+        pend.map(f => '• ' + fmt(f.fecha)).join('\\n') +
+        '\\n\\n¿Nos cuenta el motivo? Responda a este mensaje (por ejemplo: "tuvo gripe") y, si tiene, envíe la foto del certificado. ' +
+        'La tutora lo revisará y quedará registrado en el sistema.' } } });
+  }
+}
+return out;
+`);
+  const enviarAvisos = telegramCall('Telegram: avisar a la familia');
+  const enviados = code('¿Se envió?', `
+const src = $('Avisos nuevos a familias').all();
+return $input.all().map((it, i) => ({ json: { ok: !!it.json.ok, moodle_userid: src[i].json.moodle_userid,
+  chat_id: src[i].json.chat_id, faltas: src[i].json.faltas } })).filter(x => x.json.ok);
+`);
+  const registrar = sql('Registrar avisos', `
+INSERT INTO avisos (moodle_userid, sessionid, fecha, rep_chat_id)
+SELECT $1, f.sessionid, f.fecha::date, $2 FROM json_to_recordset($3::json) AS f(sessionid int, fecha text)
+ON CONFLICT DO NOTHING
+`, '={{ [$json.moodle_userid, $json.chat_id, JSON.stringify($json.faltas)] }}');
+
+  // Rama B: evaluar riesgo de cada alumno con faltas (alertas al DECE)
+  const separar = code('Alumnos con faltas', `
+return ($json.alumnos || []).filter(a => (a.faltas || 0) + (a.justificadas || 0) > 0)
+  .map(a => ({ json: { moodle_userid: a.alumno, nombre: a.nombre, curso: '9A-2026' } }));
+`);
+  const evaluar = httpJson('Evaluar riesgo (03)', `${SELF}/riesgo`, '={{ JSON.stringify($json) }}');
+  const resumen = code('Resumen', `
+const r = $input.all().map(i => i.json);
+let avisos = [];
+try { avisos = $('¿Se envió?').all().map(i => i.json); } catch {}
+return [{ json: {
+  familias_notificadas: avisos.length,
+  faltas_notificadas: avisos.reduce((n, a) => n + a.faltas.length, 0),
+  alumnos_con_faltas: r.length,
+  alertas_dece: r.filter(x => (x.alertas || []).length).map(x => ({ nombre: x.nombre, niveles: x.alertas.map(a => a.nivel) })),
+} }];
+`);
+
+  const wf05 = (workflow('05 · Detector de faltas → aviso a la familia + DECE',
+    [cron, manual, asistencia, vinculos, avisados, nuevos, enviarAvisos, enviados, registrar, separar, evaluar, resumen],
+    [[cron, asistencia], [manual, asistencia], [asistencia, vinculos], [asistencia, separar],
+     [vinculos, avisados], [avisados, nuevos], [nuevos, enviarAvisos], [enviarAvisos, enviados], [enviados, registrar],
+     [separar, evaluar], [evaluar, resumen]]));
+  // corre cada minuto: no guardar las ejecuciones exitosas
+  wf05.settings.saveDataSuccessExecution = 'none';
+  save('05-detector-faltas.json', wf05);
 }

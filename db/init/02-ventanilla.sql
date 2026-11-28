@@ -34,3 +34,16 @@ CREATE TABLE IF NOT EXISTS solicitudes (
   moodle_ok        BOOLEAN,              -- ¿se escribió en Moodle?
   creado           TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- Avisos proactivos: el sistema notificó a la familia esta falta (una sola vez por falta)
+CREATE TABLE IF NOT EXISTS avisos (
+  moodle_userid INT    NOT NULL,
+  sessionid     INT    NOT NULL,
+  fecha         DATE,
+  rep_chat_id   BIGINT,
+  enviado       TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (moodle_userid, sessionid)
+);
+
+-- Telegram: updates ya procesados (evita responder dos veces el mismo mensaje)
+CREATE TABLE IF NOT EXISTS telegram_updates (update_id BIGINT PRIMARY KEY, creado TIMESTAMPTZ NOT NULL DEFAULT now());

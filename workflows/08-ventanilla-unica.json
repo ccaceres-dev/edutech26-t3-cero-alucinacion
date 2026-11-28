@@ -2,7 +2,7 @@
   "name": "08 · Ventanilla Única: justificación de faltas → Moodle",
   "nodes": [
     {
-      "id": "n81",
+      "id": "n56",
       "name": "POST /webhook/ventanilla",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -19,7 +19,7 @@
       "webhookId": "eight-pulse-ventanilla"
     },
     {
-      "id": "n82",
+      "id": "n57",
       "name": "Hijos del representante",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -43,7 +43,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "n83",
+      "id": "n58",
       "name": "Moodle: faltas del curso (conector 01)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -59,7 +59,7 @@
       ]
     },
     {
-      "id": "n84",
+      "id": "n59",
       "name": "¿Trae foto?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -93,7 +93,7 @@
       ]
     },
     {
-      "id": "n85",
+      "id": "n60",
       "name": "Telegram: ubicar foto",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -109,7 +109,7 @@
       ]
     },
     {
-      "id": "n86",
+      "id": "n61",
       "name": "Telegram: descargar foto",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -130,7 +130,7 @@
       ]
     },
     {
-      "id": "n87",
+      "id": "n62",
       "name": "Foto a base64 (no se guarda)",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -143,7 +143,7 @@
       ]
     },
     {
-      "id": "n88",
+      "id": "n63",
       "name": "Preparar extracción",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -156,7 +156,7 @@
       ]
     },
     {
-      "id": "n89",
+      "id": "n64",
       "name": "¿Usar OpenAI?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -190,7 +190,7 @@
       ]
     },
     {
-      "id": "n90",
+      "id": "n65",
       "name": "OpenAI: extraer datos",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -220,7 +220,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n91",
+      "id": "n66",
       "name": "¿Falló el principal?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -254,7 +254,7 @@
       ]
     },
     {
-      "id": "n92",
+      "id": "n67",
       "name": "OpenAI: respaldo",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -284,12 +284,12 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n93",
+      "id": "n68",
       "name": "Validar solicitud (cero alucinación)",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "parameters": {
-        "jsCode": "// La IA propone; aquí se valida contra Moodle. Si falta algo, se pregunta: no se inventa.\nconst p = $('Preparar extracción').first().json;\nlet a = null;\nif (p.modo === 'simulado') a = p.analisis;\nelse {\n  const msg = $json.choices?.[0]?.message;\n  // Sin datos si hubo error, rechazo del modelo o respuesta cortada: se le pide reintentar\n  if (msg && !msg.refusal && $json.choices[0].finish_reason === 'stop') { try { a = JSON.parse(msg.content || ''); } catch {} }\n}\n\nconst DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];\nconst fmt = f => { const d = new Date(f + 'T12:00:00Z'); return DIAS[d.getUTCDay()] + ' ' + d.getUTCDate() + '/' + (d.getUTCMonth() + 1); };\nconst norm = s => String(s || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase();\nconst out = (respuesta, extra = {}) => [{ json: { accion: 'responder', chat_id: p.chat_id, respuesta, analisis: a, ...extra } }];\n\nif (!a) return out('😕 No pude procesar tu mensaje en este momento. Intenta otra vez en unos minutos, por favor.');\nif (!p.hijos.length) return out('No encuentro estudiantes asociados a tu usuario. Comunícate con secretaría, por favor.');\nif (a.tipo !== 'justificacion') return out(a.tipo === 'otro'\n  ? (a.respuesta_sugerida || 'Por aquí puedo ayudarte a justificar faltas. Cuéntame qué día faltó tu hijo/a y por qué.')\n  : 'Por ahora por este canal solo tramito justificaciones de faltas. Para ' + (a.tipo === 'pension' ? 'pensiones' : 'certificados') + ', comunícate con secretaría.');\n\n// ¿De qué hijo/a? Debe ser uno de los suyos en Moodle\nconst n = norm(a.estudiante_nombre);\nlet hijo = n ? p.hijos.find(h => n.includes(norm(h.nombre).split(' ')[0])) : null;\nif (!hijo && p.hijos.length === 1) hijo = p.hijos[0];\nif (!hijo) return out('¿De cuál de tus hijos/as es la justificación: ' + p.hijos.map(h => h.nombre.split(' ')[0]).join(' o ') + '? Escríbeme de nuevo con su nombre, la fecha y el motivo.');\nconst nom = hijo.nombre.split(' ')[0];\n\nconst pend = hijo.faltas;\nif (!pend.length) return out('✅ ' + hijo.nombre + ' no tiene faltas sin justificar en el sistema. No hace falta hacer nada. 🙂');\nconst lista = pend.map(f => fmt(f.fecha)).join(', ');\nif (!a.fecha_inicio) return out('📅 ¿Qué día(s) faltó ' + nom + '? En el sistema tiene faltas sin justificar el ' + lista + '.\\nEscríbeme de nuevo con la fecha y el motivo.');\nif (!a.motivo) return out('📝 ¿Cuál fue el motivo de la falta de ' + nom + '? Escríbeme de nuevo con la fecha y el motivo (ej. \"faltó el ' + fmt(pend[0].fecha) + ' por gripe\").');\n\nconst fi = a.fecha_inicio, ff = a.fecha_fin || a.fecha_inicio;\nconst ses = pend.filter(f => f.fecha >= fi && f.fecha <= ff);\nif (!ses.length) return out('🤔 No encuentro faltas sin justificar de ' + nom + ' ' + (fi === ff ? 'el ' + fmt(fi) : 'entre el ' + fmt(fi) + ' y el ' + fmt(ff)) +\n  '. En el sistema tiene faltas el ' + lista + '. ¿Me confirmas la fecha?');\n\nreturn [{ json: { accion: 'crear', chat_id: p.chat_id, rep_usuario: p.rep_usuario, rep_nombre: p.rep_nombre,\n  moodle_userid: hijo.id, alumno: hijo.nombre, fecha_inicio: ses[0].fecha, fecha_fin: ses[ses.length - 1].fecha,\n  motivo: a.motivo, tiene_certificado: !!a.tiene_certificado_medico, certificado_file_id: p.foto_file_id,\n  sesiones: ses, fechas_txt: ses.map(f => fmt(f.fecha)).join(', '), mensaje_original: p.texto, analisis: a } }];"
+        "jsCode": "// La IA propone; aquí se valida contra Moodle. Si falta algo, se pregunta: no se inventa.\nconst p = $('Preparar extracción').first().json;\nlet a = null;\nif (p.modo === 'simulado') a = p.analisis;\nelse {\n  const msg = $json.choices?.[0]?.message;\n  // Sin datos si hubo error, rechazo del modelo o respuesta cortada: se le pide reintentar\n  if (msg && !msg.refusal && $json.choices[0].finish_reason === 'stop') { try { a = JSON.parse(msg.content || ''); } catch {} }\n}\n\nconst DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];\nconst fmt = f => { const d = new Date(f + 'T12:00:00Z'); return DIAS[d.getUTCDay()] + ' ' + d.getUTCDate() + '/' + (d.getUTCMonth() + 1); };\nconst norm = s => String(s || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase();\nconst out = (respuesta, extra = {}) => [{ json: { accion: 'responder', chat_id: p.chat_id, respuesta, analisis: a, ...extra } }];\n\nif (!a) return out('😕 No pude procesar tu mensaje en este momento. Intenta otra vez en unos minutos, por favor.');\nif (!p.hijos.length) return out('No encuentro estudiantes asociados a tu usuario. Comunícate con secretaría, por favor.');\nif (a.tipo !== 'justificacion') return out(a.tipo === 'otro'\n  ? (a.respuesta_sugerida || 'Por aquí puedo ayudarte a justificar faltas. Cuéntame qué día faltó tu hijo/a y por qué.')\n  : 'Por ahora por este canal solo tramito justificaciones de faltas. Para ' + (a.tipo === 'pension' ? 'pensiones' : 'certificados') + ', comunícate con secretaría.');\n\n// ¿De qué hijo/a? Debe ser uno de los suyos en Moodle\nconst n = norm(a.estudiante_nombre);\nlet hijo = n ? p.hijos.find(h => n.includes(norm(h.nombre).split(' ')[0])) : null;\nif (!hijo && p.hijos.length === 1) hijo = p.hijos[0];\nif (!hijo) { const conFaltas = p.hijos.filter(h => h.faltas.length); if (conFaltas.length === 1) hijo = conFaltas[0]; }\nif (!hijo) return out('¿De cuál de tus hijos/as es la justificación: ' + p.hijos.map(h => h.nombre.split(' ')[0]).join(' o ') + '? Escríbeme de nuevo con su nombre, la fecha y el motivo.');\nconst nom = hijo.nombre.split(' ')[0];\n\nconst pend = hijo.faltas;\nif (!pend.length) return out('✅ ' + hijo.nombre + ' no tiene faltas sin justificar en el sistema. No hace falta hacer nada. 🙂');\nconst lista = pend.map(f => fmt(f.fecha)).join(', ');\n// Sin fecha: responde al aviso del colegio → se refiere a todas sus faltas pendientes (la tutora confirma)\nif (!a.motivo) return out('📝 ¿Cuál fue el motivo de la falta de ' + nom + '? Escríbeme de nuevo con la fecha y el motivo (ej. \"faltó el ' + fmt(pend[0].fecha) + ' por gripe\").');\n\nconst fi = a.fecha_inicio || pend[0].fecha, ff = a.fecha_inicio ? (a.fecha_fin || a.fecha_inicio) : pend[pend.length - 1].fecha;\nconst ses = pend.filter(f => f.fecha >= fi && f.fecha <= ff);\nif (!ses.length) return out('🤔 No encuentro faltas sin justificar de ' + nom + ' ' + (fi === ff ? 'el ' + fmt(fi) : 'entre el ' + fmt(fi) + ' y el ' + fmt(ff)) +\n  '. En el sistema tiene faltas el ' + lista + '. ¿Me confirmas la fecha?');\n\nreturn [{ json: { accion: 'crear', chat_id: p.chat_id, rep_usuario: p.rep_usuario, rep_nombre: p.rep_nombre,\n  moodle_userid: hijo.id, alumno: hijo.nombre, fecha_inicio: ses[0].fecha, fecha_fin: ses[ses.length - 1].fecha,\n  motivo: a.motivo, tiene_certificado: !!a.tiene_certificado_medico, certificado_file_id: p.foto_file_id,\n  sesiones: ses, fechas_txt: ses.map(f => fmt(f.fecha)).join(', '), mensaje_original: p.texto, analisis: a } }];"
       },
       "position": [
         2880,
@@ -297,7 +297,7 @@
       ]
     },
     {
-      "id": "n94",
+      "id": "n69",
       "name": "¿Crear solicitud?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -331,7 +331,7 @@
       ]
     },
     {
-      "id": "n95",
+      "id": "n70",
       "name": "Guardar solicitud",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -354,7 +354,7 @@
       }
     },
     {
-      "id": "n96",
+      "id": "n71",
       "name": "Tutores (Telegram)",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -376,7 +376,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "n97",
+      "id": "n72",
       "name": "Mensajes: representante y tutor",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -389,7 +389,7 @@
       ]
     },
     {
-      "id": "n98",
+      "id": "n73",
       "name": "Mensaje al representante",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -402,7 +402,7 @@
       ]
     },
     {
-      "id": "n99",
+      "id": "n74",
       "name": "Telegram: enviar",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -423,7 +423,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n100",
+      "id": "n75",
       "name": "Resultado",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -436,7 +436,7 @@
       ]
     },
     {
-      "id": "n101",
+      "id": "n76",
       "name": "POST /webhook/ventanilla/decision",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -453,7 +453,7 @@
       "webhookId": "eight-pulse-ventanilla-decision"
     },
     {
-      "id": "n102",
+      "id": "n77",
       "name": "Leer decisión",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -466,7 +466,7 @@
       ]
     },
     {
-      "id": "n103",
+      "id": "n78",
       "name": "Solicitud + tutor",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -490,7 +490,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "n104",
+      "id": "n79",
       "name": "Validar decisión",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -503,7 +503,7 @@
       ]
     },
     {
-      "id": "n105",
+      "id": "n80",
       "name": "¿Decisión válida?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -537,7 +537,7 @@
       ]
     },
     {
-      "id": "n106",
+      "id": "n81",
       "name": "Aviso al tutor",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -550,7 +550,7 @@
       ]
     },
     {
-      "id": "n107",
+      "id": "n82",
       "name": "¿Aprobar?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -584,7 +584,7 @@
       ]
     },
     {
-      "id": "n108",
+      "id": "n83",
       "name": "Una falta por item",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -597,7 +597,7 @@
       ]
     },
     {
-      "id": "n109",
+      "id": "n84",
       "name": "Moodle: marcar falta como justificada (E)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -656,7 +656,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n110",
+      "id": "n85",
       "name": "¿Moodle OK?",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -669,7 +669,7 @@
       ]
     },
     {
-      "id": "n111",
+      "id": "n86",
       "name": "Actualizar solicitud",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -692,7 +692,7 @@
       }
     },
     {
-      "id": "n112",
+      "id": "n87",
       "name": "Notificar a todos",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -705,7 +705,7 @@
       ]
     },
     {
-      "id": "n113",
+      "id": "n88",
       "name": "Telegram: avisos de la decisión",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -726,7 +726,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n115",
+      "id": "n90",
       "name": "Re-evaluar riesgo (03)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -748,7 +748,7 @@
       "executeOnce": true
     },
     {
-      "id": "n114",
+      "id": "n89",
       "name": "Resultado de la decisión",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,

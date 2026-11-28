@@ -1,14 +1,14 @@
 {
-  "name": "04 · Paneles DECE, docente y secretaría",
+  "name": "04 · Paneles: secretaría (fichas de familias) y DECE",
   "nodes": [
     {
-      "id": "n27",
-      "name": "GET /webhook/panel/dece",
+      "id": "n16",
+      "name": "GET /webhook/panel/secretaria",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
       "parameters": {
         "httpMethod": "GET",
-        "path": "panel/dece",
+        "path": "panel/secretaria",
         "responseMode": "responseNode",
         "options": {}
       },
@@ -16,16 +16,16 @@
         0,
         0
       ],
-      "webhookId": "eight-pulse-panel-dece"
+      "webhookId": "eight-pulse-panel-secretaria"
     },
     {
-      "id": "n28",
-      "name": "Alertas recientes",
+      "id": "n17",
+      "name": "Solicitudes y avisos",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "parameters": {
         "operation": "executeQuery",
-        "query": "SELECT a.id, a.moodle_userid, a.nombre, a.nivel, a.motivo, a.pregunta, a.estado,\n       to_char(a.creado AT TIME ZONE 'America/Guayaquil', 'DD/MM HH24:MI') AS cuando,\n       COALESCE((SELECT json_agg(c.animo ORDER BY c.fecha) FROM (\n          SELECT animo, fecha FROM checkins WHERE moodle_userid = a.moodle_userid ORDER BY fecha DESC LIMIT 7) c), '[]') AS animos,\n       COALESCE((SELECT json_agg(json_build_object('estado', s.estado, 'motivo', s.motivo,\n                 'fechas', to_char(s.fecha_inicio, 'DD/MM') || CASE WHEN s.fecha_fin <> s.fecha_inicio THEN '–' || to_char(s.fecha_fin, 'DD/MM') ELSE '' END))\n          FROM solicitudes s WHERE s.moodle_userid = a.moodle_userid AND s.creado > now() - interval '14 days'), '[]') AS justificaciones\nFROM alertas a\nWHERE a.creado > now() - interval '7 days'\nORDER BY CASE a.nivel WHEN 'rojo' THEN 0 WHEN 'naranja' THEN 1 ELSE 2 END, a.creado DESC",
+        "query": "SELECT\n  (SELECT count(*) FROM avisos) AS faltas_notificadas,\n  (SELECT count(DISTINCT moodle_userid) FROM avisos) AS familias_notificadas,\n  COALESCE((SELECT json_agg(f ORDER BY f.usuario) FROM (\n      SELECT r.usuario, min(r.nombre) AS nombre, min(r.codigo) AS codigo, min(r.telefono) AS telefono,\n             string_agg(r.alumno, ', ' ORDER BY r.alumno) AS hijos, json_agg(r.moodle_userid) AS ids,\n             EXISTS (SELECT 1 FROM telegram_vinculos v WHERE v.usuario = r.usuario AND v.rol = 'representante') AS vinculado\n      FROM representantes r GROUP BY r.usuario) f), '[]'::json) AS familias,\n  COALESCE((SELECT json_agg(x ORDER BY x.creado DESC) FROM (\nSELECT id, creado, 'SOL-' || lpad(id::text, 4, '0') AS codigo, alumno, rep_nombre, motivo, estado, decidido_por, moodle_ok,\n       tiene_certificado, jsonb_array_length(COALESCE(sesiones, '[]')) AS n_faltas,\n       to_char(fecha_inicio, 'DD/MM') || CASE WHEN fecha_fin <> fecha_inicio THEN '–' || to_char(fecha_fin, 'DD/MM') ELSE '' END AS fechas,\n       to_char(creado AT TIME ZONE 'America/Guayaquil', 'DD/MM HH24:MI') AS recibida,\n       to_char(fecha_decision AT TIME ZONE 'America/Guayaquil', 'DD/MM HH24:MI') AS decidida,\n       round(extract(epoch FROM (fecha_decision - creado)) / 60)::int AS minutos\nFROM solicitudes ORDER BY creado DESC LIMIT 100) x), '[]'::json) AS solicitudes",
         "options": {}
       },
       "position": [
@@ -41,20 +41,287 @@
       "alwaysOutputData": true
     },
     {
-      "id": "n29",
-      "name": "HTML panel DECE",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
+      "id": "n18",
+      "name": "Moodle: estudiantes del curso (conector 01)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
       "parameters": {
-        "jsCode": "const CSS = \"\\n<meta name=\\\"viewport\\\" content=\\\"width=device-width,initial-scale=1\\\">\\n<style>\\n  :root{--bg:#f7f7f5;--card:#fff;--ink:#1d1d1f;--mut:#6e6e73;--line:#e5e5e7;--rojo:#d92d20;--naranja:#e8590c;--amarillo:#c99a06;--ok:#2f9e44}\\n  @media (prefers-color-scheme:dark){:root{--bg:#111113;--card:#1c1c1f;--ink:#f2f2f2;--mut:#a1a1a6;--line:#2c2c30}}\\n  *{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,-apple-system,\\\"Segoe UI\\\",sans-serif;background:var(--bg);color:var(--ink)}\\n  main{max-width:960px;margin:0 auto;padding:28px 20px 60px}h1{font-size:24px;margin:0 0 4px}\\n  .sub{color:var(--mut);margin:0 0 24px}.grid{display:grid;gap:14px}\\n  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}\\n  .chip{display:inline-block;font-size:12px;font-weight:600;padding:2px 10px;border-radius:99px;color:#fff}\\n  .rojo{background:var(--rojo)}.naranja{background:var(--naranja)}.amarillo{background:var(--amarillo)}\\n  .row{display:flex;justify-content:space-between;gap:12px;align-items:baseline;flex-wrap:wrap}\\n  .name{font-weight:650;font-size:17px}.mut{color:var(--mut);font-size:13px}\\n  .q{margin-top:8px;padding:8px 12px;border-left:3px solid var(--line);color:var(--mut)}\\n  .bars{display:flex;gap:4px;align-items:flex-end;height:40px;margin-top:8px}\\n  .bars span{width:16px;border-radius:4px 4px 0 0;background:var(--mut);opacity:.75}\\n  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin-bottom:14px}\\n  .kpi b{display:block;font-size:28px}.empty{color:var(--mut);text-align:center;padding:40px}\\n  table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line)}\\n</style>\";\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst rows = $input.all().map(i => i.json).filter(r => r.id);\nconst barras = xs => '<div class=\"bars\" title=\"Ánimo últimos días (1–5)\">' +\n  xs.map(a => '<span style=\"height:' + (a * 8) + 'px\"></span>').join('') + '</div>';\nconst tarjetas = rows.map(r => `\n  <div class=\"card\">\n    <div class=\"row\"><span class=\"name\">${esc(r.nombre)}</span><span class=\"chip ${r.nivel}\">${r.nivel.toUpperCase()}</span></div>\n    <div class=\"mut\">${esc(r.cuando)} · estado: ${esc(r.estado)}</div>\n    <p>${esc(r.motivo)}</p>\n    ${barras(r.animos || [])}\n    ${(r.justificaciones || []).map(j => '<div class=\"mut\">📝 Justificación de la familia (' + esc(j.estado) + '): ' + esc(j.motivo) + ' · ' + esc(j.fechas) + '</div>').join('')}\n    <div class=\"q\">💬 ${esc(r.pregunta)}</div>\n  </div>`).join('');\nconst html = '<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\"><title>Eight Pulse · DECE</title>' + CSS + '</head><body><main>' +\n  '<h1>Panel DECE</h1><p class=\"sub\">Alertas de los últimos 7 días. La IA no diagnostica: tú decides qué hacer.</p>' +\n  '<div class=\"grid\">' + (tarjetas || '<div class=\"card empty\">Sin alertas. 🌱</div>') + '</div></main></body></html>';\nreturn [{ json: { html } }];"
+        "url": "http://localhost:5678/webhook/asistencia?curso=9A-2026",
+        "options": {
+          "timeout": 30000
+        }
       },
       "position": [
         480,
         0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n19",
+      "name": "HTML panel secretaría",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const CSS = \"\\n<meta name=\\\"viewport\\\" content=\\\"width=device-width,initial-scale=1\\\">\\n<style>\\n  :root{--bg:#f7f7f5;--card:#fff;--ink:#1d1d1f;--mut:#6e6e73;--line:#e5e5e7;--rojo:#d92d20;--naranja:#e8590c;--amarillo:#c99a06;--ok:#2f9e44}\\n  @media (prefers-color-scheme:dark){:root{--bg:#111113;--card:#1c1c1f;--ink:#f2f2f2;--mut:#a1a1a6;--line:#2c2c30}}\\n  *{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,-apple-system,\\\"Segoe UI\\\",sans-serif;background:var(--bg);color:var(--ink)}\\n  main{max-width:960px;margin:0 auto;padding:28px 20px 60px}h1{font-size:24px;margin:0 0 4px}\\n  .sub{color:var(--mut);margin:0 0 24px}.grid{display:grid;gap:14px}\\n  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}\\n  .chip{display:inline-block;font-size:12px;font-weight:600;padding:2px 10px;border-radius:99px;color:#fff}\\n  .rojo{background:var(--rojo)}.naranja{background:var(--naranja)}.amarillo{background:var(--amarillo)}\\n  .row{display:flex;justify-content:space-between;gap:12px;align-items:baseline;flex-wrap:wrap}\\n  .name{font-weight:650;font-size:17px}.mut{color:var(--mut);font-size:13px}\\n  .q{margin-top:8px;padding:8px 12px;border-left:3px solid var(--line);color:var(--mut)}\\n  .bars{display:flex;gap:4px;align-items:flex-end;height:40px;margin-top:8px}\\n  .bars span{width:16px;border-radius:4px 4px 0 0;background:var(--mut);opacity:.75}\\n  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin-bottom:14px}\\n  .kpi b{display:block;font-size:28px}.empty{color:var(--mut);text-align:center;padding:40px}\\n  table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line)}\\n</style>\";\nconst FAMILIA_CSS = \"\\n.btn{display:inline-block;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:4px 10px;font-size:13px;cursor:pointer}\\n.btn.pri{background:#0a7cff;border-color:#0a7cff;color:#fff;font-weight:600;padding:8px 16px;font-size:14px}\\n.ficha{display:grid;grid-template-columns:1fr 1fr;gap:12px}.ficha label.f{display:block;font-size:13px;color:var(--mut)}\\n.ficha input[type=text],.ficha input[type=tel],.ficha input[type=search]{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}\\n#listaAlumnos{grid-column:1/-1;max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:4px}\\n#listaAlumnos label{display:flex;gap:6px;align-items:center;font-size:14px;cursor:pointer}\\n.link{font-family:ui-monospace,monospace;font-size:12px;word-break:break-all}\\n\";\nconst FAMILIA_JS = \"\\nfunction enviarFicha(body) {\\n  return fetch('/webhook/panel/secretaria/familia', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })\\n    .then(function (r) { return r.json(); })\\n    .then(function (j) { if (!j.ok) { alert(j.error || 'No se pudo guardar'); return; } location.hash = 'familias'; location.reload(); })\\n    .catch(function (e) { alert('Error: ' + e.message); });\\n}\\nfunction nuevaFicha() {\\n  var f = document.getElementById('ficha');\\n  f.reset(); f.usuario.value = '';\\n  document.getElementById('fichaTitulo').textContent = 'Nueva ficha de representante';\\n  filtrar('');\\n}\\nfunction editarFicha(btn) {\\n  var f = document.getElementById('ficha');\\n  var ids = JSON.parse(btn.getAttribute('data-ids'));\\n  f.usuario.value = btn.getAttribute('data-u');\\n  f.nombre.value = btn.getAttribute('data-nombre');\\n  f.telefono.value = btn.getAttribute('data-tel') || '';\\n  f.querySelectorAll('input[name=alumno]').forEach(function (c) { c.checked = ids.indexOf(Number(c.value)) >= 0; });\\n  document.getElementById('fichaTitulo').textContent = 'Editar ficha · ' + f.usuario.value + ' (el enlace se mantiene)';\\n  f.scrollIntoView({ behavior: 'smooth' });\\n}\\nfunction regenerar(u) {\\n  if (confirm('¿Generar un enlace nuevo para ' + u + '? El enlace anterior dejará de funcionar para registrarse.')) enviarFicha({ accion: 'regenerar', usuario: u });\\n}\\nfunction copiar(btn) {\\n  navigator.clipboard.writeText(btn.getAttribute('data-url')).then(function () { btn.textContent = '✔ Copiado'; setTimeout(function () { btn.textContent = 'Copiar'; }, 1500); });\\n}\\nfunction filtrar(t) {\\n  t = t.toLowerCase();\\n  document.querySelectorAll('#listaAlumnos label').forEach(function (l) { l.style.display = l.textContent.toLowerCase().indexOf(t) >= 0 ? '' : 'none'; });\\n}\\ndocument.getElementById('ficha').addEventListener('submit', function (e) {\\n  e.preventDefault();\\n  var f = e.target;\\n  var alumnos = Array.prototype.map.call(f.querySelectorAll('input[name=alumno]:checked'), function (c) { return { id: Number(c.value), nombre: c.getAttribute('data-nombre') }; });\\n  if (!f.nombre.value.trim()) { alert('Escribe el nombre del representante'); return; }\\n  if (!alumnos.length) { alert('Selecciona al menos un estudiante'); return; }\\n  enviarFicha({ accion: 'guardar', usuario: f.usuario.value, nombre: f.nombre.value.trim(), telefono: f.telefono.value.trim(), alumnos: alumnos });\\n});\\n\";\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst d = $('Solicitudes y avisos').first().json;\nconst alumnosMoodle = ($json.alumnos || []).map(a => ({ id: a.alumno, nombre: a.nombre || ('Alumno ' + a.alumno) }))\n  .sort((a, b) => a.nombre.localeCompare(b.nombre));\nconst rows = d.solicitudes || [];\nconst color = { pendiente: 'amarillo', aprobada: 'ok', rechazada: 'rojo' };\nconst n = e => rows.filter(r => r.estado === e).length;\nconst tiempos = rows.filter(r => r.minutos != null).map(r => r.minutos);\nconst prom = tiempos.length ? Math.round(tiempos.reduce((a, b) => a + b, 0) / tiempos.length) : null;\nconst filas = rows.map(r => '<tr><td><b>' + r.codigo + '</b><div class=\"mut\">' + esc(r.recibida) + '</div></td>' +\n  '<td>' + esc(r.alumno) + '<div class=\"mut\">' + esc(r.rep_nombre) + '</div></td>' +\n  '<td>' + esc(r.fechas) + '<div class=\"mut\">' + r.n_faltas + ' falta(s)</div></td>' +\n  '<td>' + esc(r.motivo) + (r.tiene_certificado ? ' 📎' : '') + '</td>' +\n  '<td><span class=\"chip ' + color[r.estado] + '\">' + r.estado.toUpperCase() + '</span>' +\n  (r.decidido_por ? '<div class=\"mut\">' + esc(r.decidido_por) + (r.minutos != null ? ' · ' + r.minutos + ' min' : '') + '</div>' : '') + '</td>' +\n  '<td>' + (r.estado === 'aprobada' ? (r.moodle_ok ? '✅ Justificada' : '⚠️ Revisar') : '–') + '</td></tr>').join('');\n\n// Ficha de representante: nombre, teléfono y estudiantes (lista de Moodle)\nconst ficha = '<div class=\"card\" style=\"margin-top:14px\" id=\"familias\">' +\n  '<div class=\"row\"><span class=\"name\" id=\"fichaTitulo\">Nueva ficha de representante</span>' +\n  '<button class=\"btn\" type=\"button\" onclick=\"nuevaFicha()\">＋ Nueva</button></div>' +\n  '<p class=\"mut\">Al guardar se genera su <b>enlace personal</b>. Si editas una ficha para agregar otro estudiante, el enlace se mantiene.</p>' +\n  '<form id=\"ficha\" class=\"ficha\"><input type=\"hidden\" name=\"usuario\">' +\n  '<div><label class=\"f\">Nombre del representante</label><input type=\"text\" name=\"nombre\" placeholder=\"Ej. Lucía Ruiz\" autocomplete=\"off\"></div>' +\n  '<div><label class=\"f\">Teléfono (opcional)</label><input type=\"tel\" name=\"telefono\" placeholder=\"Ej. 0991234567\"></div>' +\n  '<div style=\"grid-column:1/-1\"><label class=\"f\">Estudiante(s) · lista de Moodle (' + alumnosMoodle.length + ')</label>' +\n  '<input type=\"search\" placeholder=\"Buscar estudiante…\" oninput=\"filtrar(this.value)\"></div>' +\n  '<div id=\"listaAlumnos\">' + alumnosMoodle.map(a => '<label><input type=\"checkbox\" name=\"alumno\" value=\"' + a.id + '\" data-nombre=\"' + esc(a.nombre) + '\"> ' + esc(a.nombre) + '</label>').join('') + '</div>' +\n  '<div style=\"grid-column:1/-1\"><button class=\"btn pri\" type=\"submit\">Guardar y generar enlace</button></div>' +\n  '</form></div>';\n\n// Registro de familias: enlace personal de cada representante (se entrega en la matrícula)\nconst bot = $env.TELEGRAM_BOT_USERNAME || 'ventanilla_unica_bot';\nconst fams = d.familias || [];\nconst nVinc = fams.filter(f => f.vinculado).length;\nconst registro = '<div class=\"card\" style=\"margin-top:14px\"><div class=\"row\"><span class=\"name\">Registro de familias en Telegram</span>' +\n  '<span class=\"mut\">' + nVinc + ' de ' + fams.length + ' registradas</span></div>' +\n  '<p class=\"mut\">Cada familia recibe su enlace personal (o QR) en la matrícula. Un toque en <b>Iniciar</b> y queda vinculada a su(s) hijo(s): desde ahí recibe los avisos de faltas automáticamente.</p>' +\n  '<table><tr><th>Representante</th><th>Estudiante(s)</th><th>Enlace personal</th><th>Estado</th><th></th></tr>' +\n  fams.map(f => { const url = 'https://t.me/' + bot + '?start=' + f.codigo;\n    return '<tr><td>' + esc(f.nombre) + '<div class=\"mut\">' + esc(f.usuario) + (f.telefono ? ' · ' + esc(f.telefono) : '') + '</div></td><td>' + esc(f.hijos) + '</td>' +\n      '<td><a class=\"link\" href=\"' + url + '\" target=\"_blank\">' + esc(url) + '</a><div style=\"margin-top:4px\">' +\n      '<button class=\"btn\" type=\"button\" data-url=\"' + url + '\" onclick=\"copiar(this)\">Copiar</button> ' +\n      '<button class=\"btn\" type=\"button\" onclick=\"regenerar(\\'' + esc(f.usuario) + '\\')\">↻ Nuevo enlace</button></div></td>' +\n      '<td>' + (f.vinculado ? '✅ Registrada' : '⏳ Pendiente') + '</td>' +\n      '<td><button class=\"btn\" type=\"button\" data-u=\"' + esc(f.usuario) + '\" data-nombre=\"' + esc(f.nombre) + '\" data-tel=\"' + esc(f.telefono || '') +\n      '\" data-ids=\"' + esc(JSON.stringify(f.ids || [])) + '\" onclick=\"editarFicha(this)\">✎ Editar / agregar estudiante</button></td></tr>'; }).join('') + '</table></div>';\n\nconst html = '<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\"><title>Ventanilla Única · Secretaría</title>' + CSS +\n  '<style>.ok{background:var(--ok)}' + FAMILIA_CSS + '</style></head><body><main>' +\n  '<h1>Ventanilla Única · Secretaría</h1><p class=\"sub\">Moodle registra la falta → el sistema avisa a la familia → la IA prepara la justificación → la tutora aprueba → Moodle se actualiza solo.</p>' +\n  '<div class=\"kpis\">' +\n  '<div class=\"card kpi\"><span class=\"mut\">Faltas notificadas a familias</span><b>' + (d.faltas_notificadas ?? 0) + '</b><span class=\"mut\">' + (d.familias_notificadas ?? 0) + ' familia(s)</span></div>' +\n  '<div class=\"card kpi\"><span class=\"mut\">Pendientes</span><b>' + n('pendiente') + '</b></div>' +\n  '<div class=\"card kpi\"><span class=\"mut\">Aprobadas</span><b>' + n('aprobada') + '</b></div>' +\n  '<div class=\"card kpi\"><span class=\"mut\">Rechazadas</span><b>' + n('rechazada') + '</b></div>' +\n  '<div class=\"card kpi\"><span class=\"mut\">Tiempo medio de aprobación</span><b>' + (prom == null ? '–' : prom + ' min') + '</b></div>' +\n  '</div><div class=\"card\"><table><tr><th>Solicitud</th><th>Alumno / representante</th><th>Faltas</th><th>Motivo</th><th>Estado</th><th>Moodle</th></tr>' +\n  (filas || '<tr><td colspan=\"6\" class=\"mut\">Aún no hay solicitudes.</td></tr>') + '</table></div>' +\n  ficha + registro + '<script>' + FAMILIA_JS + '</script></main></body></html>';\nreturn [{ json: { html } }];"
+      },
+      "position": [
+        720,
+        0
       ]
     },
     {
-      "id": "n30",
+      "id": "n20",
+      "name": "Responder HTML secretaría",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.html }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        }
+      },
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "id": "n21",
+      "name": "POST /webhook/panel/secretaria/familia",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "panel/secretaria/familia",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "position": [
+        0,
+        180
+      ],
+      "webhookId": "eight-pulse-panel-secretaria-familia"
+    },
+    {
+      "id": "n22",
+      "name": "Validar ficha",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const b = $json.body || {};\nconst usuario = String(b.usuario || '').trim().toLowerCase();\nif (usuario && !/^rep[0-9]+$/.test(usuario)) return [{ json: { ok: false, error: 'Usuario no válido' } }];\nif (b.accion === 'regenerar') {\n  if (!usuario) return [{ json: { ok: false, error: 'Falta el usuario' } }];\n  return [{ json: { ok: true, accion: 'regenerar', usuario } }];\n}\nconst nombre = String(b.nombre || '').trim().slice(0, 120);\nconst telefono = String(b.telefono || '').replace(/[^0-9+]/g, '').slice(0, 20);\nconst alumnos = (Array.isArray(b.alumnos) ? b.alumnos : [])\n  .map(a => ({ id: Number(a.id), nombre: String(a.nombre || '').slice(0, 120) })).filter(a => a.id > 0);\nif (!nombre) return [{ json: { ok: false, error: 'Falta el nombre del representante' } }];\nif (!alumnos.length) return [{ json: { ok: false, error: 'Selecciona al menos un estudiante' } }];\nreturn [{ json: { ok: true, accion: 'guardar', usuario, nombre, telefono, alumnos } }];"
+      },
+      "position": [
+        240,
+        180
+      ]
+    },
+    {
+      "id": "n23",
+      "name": "¿Ficha válida?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        480,
+        180
+      ]
+    },
+    {
+      "id": "n24",
+      "name": "¿Nuevo enlace?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.accion === 'regenerar' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        720,
+        180
+      ]
+    },
+    {
+      "id": "n25",
+      "name": "Generar enlace nuevo",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE representantes SET codigo = 'f' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 9)\nWHERE usuario = $1\nRETURNING usuario, codigo",
+        "options": {
+          "queryReplacement": "={{ [$json.usuario] }}"
+        }
+      },
+      "position": [
+        960,
+        180
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      }
+    },
+    {
+      "id": "n26",
+      "name": "Guardar ficha",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH datos AS (\n  SELECT COALESCE(NULLIF($1, ''), 'rep' || lpad((COALESCE((SELECT max(substring(usuario FROM 4)::int) FROM representantes\n         WHERE usuario ~ '^rep[0-9]+$'), 0) + 1)::text, 2, '0')) AS usuario\n), cod AS (\n  SELECT COALESCE((SELECT min(r.codigo) FROM representantes r, datos d WHERE r.usuario = d.usuario),\n                  'f' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 9)) AS codigo\n), sel AS (\n  SELECT a.id, a.nombre FROM json_to_recordset($4::json) AS a(id int, nombre text)\n), quitar AS (   -- al editar: los estudiantes desmarcados dejan de estar asociados\n  DELETE FROM representantes r USING datos d WHERE r.usuario = d.usuario AND r.moodle_userid NOT IN (SELECT id FROM sel)\n)\nINSERT INTO representantes (usuario, nombre, telefono, moodle_userid, alumno, codigo)\nSELECT d.usuario, $2, NULLIF($3, ''), s.id, s.nombre, c.codigo FROM datos d, cod c, sel s\nON CONFLICT (usuario, moodle_userid) DO UPDATE SET nombre = EXCLUDED.nombre, telefono = EXCLUDED.telefono, alumno = EXCLUDED.alumno\nRETURNING usuario, codigo",
+        "options": {
+          "queryReplacement": "={{ [$json.usuario, $json.nombre, $json.telefono, JSON.stringify($json.alumnos)] }}"
+        }
+      },
+      "position": [
+        960,
+        360
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      }
+    },
+    {
+      "id": "n27",
+      "name": "Responder ficha",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, usuario: $json.usuario, codigo: $json.codigo }) }}",
+        "options": {}
+      },
+      "position": [
+        1200,
+        0
+      ]
+    },
+    {
+      "id": "n28",
+      "name": "Responder error de ficha",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: $json.error }) }}",
+        "options": {}
+      },
+      "position": [
+        720,
+        360
+      ]
+    },
+    {
+      "id": "n12",
+      "name": "GET /webhook/panel/dece",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "panel/dece",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "position": [
+        0,
+        360
+      ],
+      "webhookId": "eight-pulse-panel-dece"
+    },
+    {
+      "id": "n13",
+      "name": "Alertas recientes",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT a.id, a.moodle_userid, a.nombre, a.nivel, a.motivo, a.pregunta, a.estado,\n       to_char(a.creado AT TIME ZONE 'America/Guayaquil', 'DD/MM HH24:MI') AS cuando,\n       COALESCE((SELECT json_agg(json_build_object('estado', s.estado, 'motivo', s.motivo,\n                 'fechas', to_char(s.fecha_inicio, 'DD/MM') || CASE WHEN s.fecha_fin <> s.fecha_inicio THEN '–' || to_char(s.fecha_fin, 'DD/MM') ELSE '' END))\n          FROM solicitudes s WHERE s.moodle_userid = a.moodle_userid AND s.creado > now() - interval '14 days'), '[]') AS justificaciones\nFROM alertas a\nWHERE a.creado > now() - interval '7 days'\nORDER BY CASE a.nivel WHEN 'rojo' THEN 0 WHEN 'naranja' THEN 1 ELSE 2 END, a.creado DESC",
+        "options": {}
+      },
+      "position": [
+        240,
+        360
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "n14",
+      "name": "HTML panel DECE",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const CSS = \"\\n<meta name=\\\"viewport\\\" content=\\\"width=device-width,initial-scale=1\\\">\\n<style>\\n  :root{--bg:#f7f7f5;--card:#fff;--ink:#1d1d1f;--mut:#6e6e73;--line:#e5e5e7;--rojo:#d92d20;--naranja:#e8590c;--amarillo:#c99a06;--ok:#2f9e44}\\n  @media (prefers-color-scheme:dark){:root{--bg:#111113;--card:#1c1c1f;--ink:#f2f2f2;--mut:#a1a1a6;--line:#2c2c30}}\\n  *{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,-apple-system,\\\"Segoe UI\\\",sans-serif;background:var(--bg);color:var(--ink)}\\n  main{max-width:960px;margin:0 auto;padding:28px 20px 60px}h1{font-size:24px;margin:0 0 4px}\\n  .sub{color:var(--mut);margin:0 0 24px}.grid{display:grid;gap:14px}\\n  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}\\n  .chip{display:inline-block;font-size:12px;font-weight:600;padding:2px 10px;border-radius:99px;color:#fff}\\n  .rojo{background:var(--rojo)}.naranja{background:var(--naranja)}.amarillo{background:var(--amarillo)}\\n  .row{display:flex;justify-content:space-between;gap:12px;align-items:baseline;flex-wrap:wrap}\\n  .name{font-weight:650;font-size:17px}.mut{color:var(--mut);font-size:13px}\\n  .q{margin-top:8px;padding:8px 12px;border-left:3px solid var(--line);color:var(--mut)}\\n  .bars{display:flex;gap:4px;align-items:flex-end;height:40px;margin-top:8px}\\n  .bars span{width:16px;border-radius:4px 4px 0 0;background:var(--mut);opacity:.75}\\n  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin-bottom:14px}\\n  .kpi b{display:block;font-size:28px}.empty{color:var(--mut);text-align:center;padding:40px}\\n  table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line)}\\n</style>\";\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst rows = $input.all().map(i => i.json).filter(r => r.id);\nconst tarjetas = rows.map(r => `\n  <div class=\"card\">\n    <div class=\"row\"><span class=\"name\">${esc(r.nombre)}</span><span class=\"chip ${r.nivel}\">${r.nivel.toUpperCase()}</span></div>\n    <div class=\"mut\">${esc(r.cuando)} · estado: ${esc(r.estado)}</div>\n    <p>${esc(r.motivo)}</p>\n    ${(r.justificaciones || []).map(j => '<div class=\"mut\">📝 Justificación de la familia (' + esc(j.estado) + '): ' + esc(j.motivo) + ' · ' + esc(j.fechas) + '</div>').join('')}\n    <div class=\"q\">💬 ${esc(r.pregunta)}</div>\n  </div>`).join('');\nconst html = '<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\"><title>Ventanilla Única · DECE</title>' + CSS + '</head><body><main>' +\n  '<h1>Panel DECE</h1><p class=\"sub\">Alertas por faltas de los últimos 7 días: límite superado o faltas reiteradas sin justificar. Tú decides qué hacer.</p>' +\n  '<div class=\"grid\">' + (tarjetas || '<div class=\"card empty\">Sin alertas. 🌱</div>') + '</div></main></body></html>';\nreturn [{ json: { html } }];"
+      },
+      "position": [
+        480,
+        360
+      ]
+    },
+    {
+      "id": "n15",
       "name": "Responder HTML DECE",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
@@ -74,162 +341,135 @@
       },
       "position": [
         720,
-        0
-      ]
-    },
-    {
-      "id": "n31",
-      "name": "GET /webhook/panel/docente",
-      "type": "n8n-nodes-base.webhook",
-      "typeVersion": 2,
-      "parameters": {
-        "httpMethod": "GET",
-        "path": "panel/docente",
-        "responseMode": "responseNode",
-        "options": {}
-      },
-      "position": [
-        0,
-        180
-      ],
-      "webhookId": "eight-pulse-panel-docente"
-    },
-    {
-      "id": "n32",
-      "name": "Resumen agregado del curso",
-      "type": "n8n-nodes-base.postgres",
-      "typeVersion": 2.6,
-      "parameters": {
-        "operation": "executeQuery",
-        "query": "SELECT\n  (SELECT count(*) FROM checkins WHERE fecha = CURRENT_DATE) AS checkins_hoy,\n  (SELECT round(avg(animo)::numeric, 1) FROM checkins WHERE fecha = CURRENT_DATE) AS animo_hoy,\n  (SELECT COALESCE(json_agg(d ORDER BY d.fecha), '[]') FROM (\n      SELECT fecha::text, round(avg(animo)::numeric, 1) AS animo, count(*) AS n\n      FROM checkins WHERE fecha > CURRENT_DATE - 14 GROUP BY fecha) d) AS animo_por_dia,\n  (SELECT COALESCE(json_agg(n ORDER BY n.nivel_cefr), '[]') FROM (\n      SELECT nivel_cefr, count(DISTINCT moodle_userid) AS alumnos FROM checkins\n      WHERE fecha > CURRENT_DATE - 14 AND nivel_cefr <> 'NA' GROUP BY nivel_cefr) n) AS niveles,\n  (SELECT COALESCE(json_agg(e), '[]') FROM (\n      SELECT error_comun, count(*) AS veces FROM checkins\n      WHERE fecha > CURRENT_DATE - 7 AND error_comun <> 'ninguno' GROUP BY error_comun ORDER BY 2 DESC LIMIT 5) e) AS errores",
-        "options": {}
-      },
-      "position": [
-        240,
-        180
-      ],
-      "credentials": {
-        "postgres": {
-          "id": "pulsePostgres01",
-          "name": "Pulse Postgres"
-        }
-      }
-    },
-    {
-      "id": "n33",
-      "name": "HTML panel docente",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "parameters": {
-        "jsCode": "const CSS = \"\\n<meta name=\\\"viewport\\\" content=\\\"width=device-width,initial-scale=1\\\">\\n<style>\\n  :root{--bg:#f7f7f5;--card:#fff;--ink:#1d1d1f;--mut:#6e6e73;--line:#e5e5e7;--rojo:#d92d20;--naranja:#e8590c;--amarillo:#c99a06;--ok:#2f9e44}\\n  @media (prefers-color-scheme:dark){:root{--bg:#111113;--card:#1c1c1f;--ink:#f2f2f2;--mut:#a1a1a6;--line:#2c2c30}}\\n  *{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,-apple-system,\\\"Segoe UI\\\",sans-serif;background:var(--bg);color:var(--ink)}\\n  main{max-width:960px;margin:0 auto;padding:28px 20px 60px}h1{font-size:24px;margin:0 0 4px}\\n  .sub{color:var(--mut);margin:0 0 24px}.grid{display:grid;gap:14px}\\n  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}\\n  .chip{display:inline-block;font-size:12px;font-weight:600;padding:2px 10px;border-radius:99px;color:#fff}\\n  .rojo{background:var(--rojo)}.naranja{background:var(--naranja)}.amarillo{background:var(--amarillo)}\\n  .row{display:flex;justify-content:space-between;gap:12px;align-items:baseline;flex-wrap:wrap}\\n  .name{font-weight:650;font-size:17px}.mut{color:var(--mut);font-size:13px}\\n  .q{margin-top:8px;padding:8px 12px;border-left:3px solid var(--line);color:var(--mut)}\\n  .bars{display:flex;gap:4px;align-items:flex-end;height:40px;margin-top:8px}\\n  .bars span{width:16px;border-radius:4px 4px 0 0;background:var(--mut);opacity:.75}\\n  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin-bottom:14px}\\n  .kpi b{display:block;font-size:28px}.empty{color:var(--mut);text-align:center;padding:40px}\\n  table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line)}\\n</style>\";\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst d = $json;\nconst top = (d.errores || [])[0];\nconst barras = (d.animo_por_dia || []).map(x => '<span title=\"' + x.fecha + ': ' + x.animo + '\" style=\"height:' + (x.animo * 8) + 'px\"></span>').join('');\nconst niveles = (d.niveles || []).map(n => '<tr><td>' + esc(n.nivel_cefr) + '</td><td>' + n.alumnos + ' alumnos</td></tr>').join('');\nconst errores = (d.errores || []).map(e => '<tr><td>' + esc(e.error_comun) + '</td><td>' + e.veces + ' veces</td></tr>').join('');\nconst html = '<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\"><title>Eight Pulse · Docente</title>' + CSS + '</head><body><main>' +\n  '<h1>Panel docente · 9no EGB A</h1><p class=\"sub\">Solo datos agregados del grupo. El detalle individual de bienestar lo ve únicamente el DECE.</p>' +\n  '<div class=\"kpis\">' +\n  '<div class=\"card kpi\"><span class=\"mut\">Check-ins hoy</span><b>' + (d.checkins_hoy ?? 0) + '</b></div>' +\n  '<div class=\"card kpi\"><span class=\"mut\">Ánimo del grupo hoy</span><b>' + (d.animo_hoy ?? '–') + ' / 5</b></div>' +\n  '<div class=\"card kpi\"><span class=\"mut\">Error más común (7 días)</span><b style=\"font-size:18px\">' + esc(top ? top.error_comun : '–') + '</b></div>' +\n  '</div><div class=\"grid\">' +\n  '<div class=\"card\"><div class=\"name\">Ánimo promedio del grupo (14 días)</div><div class=\"bars\" style=\"height:44px\">' + barras + '</div></div>' +\n  '<div class=\"card\"><div class=\"name\">Niveles de speaking</div><table>' + (niveles || '<tr><td class=\"mut\">Sin datos</td></tr>') + '</table></div>' +\n  '<div class=\"card\"><div class=\"name\">Para la clase de mañana: errores frecuentes</div><table>' + (errores || '<tr><td class=\"mut\">Sin datos</td></tr>') + '</table></div>' +\n  '</div></main></body></html>';\nreturn [{ json: { html } }];"
-      },
-      "position": [
-        480,
-        180
-      ]
-    },
-    {
-      "id": "n34",
-      "name": "Responder HTML docente",
-      "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.1,
-      "parameters": {
-        "respondWith": "text",
-        "responseBody": "={{ $json.html }}",
-        "options": {
-          "responseHeaders": {
-            "entries": [
-              {
-                "name": "Content-Type",
-                "value": "text/html; charset=utf-8"
-              }
-            ]
-          }
-        }
-      },
-      "position": [
-        720,
-        180
-      ]
-    },
-    {
-      "id": "n35",
-      "name": "GET /webhook/panel/secretaria",
-      "type": "n8n-nodes-base.webhook",
-      "typeVersion": 2,
-      "parameters": {
-        "httpMethod": "GET",
-        "path": "panel/secretaria",
-        "responseMode": "responseNode",
-        "options": {}
-      },
-      "position": [
-        0,
-        360
-      ],
-      "webhookId": "eight-pulse-panel-secretaria"
-    },
-    {
-      "id": "n36",
-      "name": "Solicitudes",
-      "type": "n8n-nodes-base.postgres",
-      "typeVersion": 2.6,
-      "parameters": {
-        "operation": "executeQuery",
-        "query": "SELECT id, 'SOL-' || lpad(id::text, 4, '0') AS codigo, alumno, rep_nombre, motivo, estado, decidido_por, moodle_ok,\n       tiene_certificado, jsonb_array_length(COALESCE(sesiones, '[]')) AS n_faltas,\n       to_char(fecha_inicio, 'DD/MM') || CASE WHEN fecha_fin <> fecha_inicio THEN '–' || to_char(fecha_fin, 'DD/MM') ELSE '' END AS fechas,\n       to_char(creado AT TIME ZONE 'America/Guayaquil', 'DD/MM HH24:MI') AS recibida,\n       to_char(fecha_decision AT TIME ZONE 'America/Guayaquil', 'DD/MM HH24:MI') AS decidida,\n       round(extract(epoch FROM (fecha_decision - creado)) / 60)::int AS minutos\nFROM solicitudes ORDER BY creado DESC LIMIT 100",
-        "options": {}
-      },
-      "position": [
-        240,
-        360
-      ],
-      "credentials": {
-        "postgres": {
-          "id": "pulsePostgres01",
-          "name": "Pulse Postgres"
-        }
-      },
-      "alwaysOutputData": true
-    },
-    {
-      "id": "n37",
-      "name": "HTML panel secretaría",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "parameters": {
-        "jsCode": "const CSS = \"\\n<meta name=\\\"viewport\\\" content=\\\"width=device-width,initial-scale=1\\\">\\n<style>\\n  :root{--bg:#f7f7f5;--card:#fff;--ink:#1d1d1f;--mut:#6e6e73;--line:#e5e5e7;--rojo:#d92d20;--naranja:#e8590c;--amarillo:#c99a06;--ok:#2f9e44}\\n  @media (prefers-color-scheme:dark){:root{--bg:#111113;--card:#1c1c1f;--ink:#f2f2f2;--mut:#a1a1a6;--line:#2c2c30}}\\n  *{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,-apple-system,\\\"Segoe UI\\\",sans-serif;background:var(--bg);color:var(--ink)}\\n  main{max-width:960px;margin:0 auto;padding:28px 20px 60px}h1{font-size:24px;margin:0 0 4px}\\n  .sub{color:var(--mut);margin:0 0 24px}.grid{display:grid;gap:14px}\\n  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}\\n  .chip{display:inline-block;font-size:12px;font-weight:600;padding:2px 10px;border-radius:99px;color:#fff}\\n  .rojo{background:var(--rojo)}.naranja{background:var(--naranja)}.amarillo{background:var(--amarillo)}\\n  .row{display:flex;justify-content:space-between;gap:12px;align-items:baseline;flex-wrap:wrap}\\n  .name{font-weight:650;font-size:17px}.mut{color:var(--mut);font-size:13px}\\n  .q{margin-top:8px;padding:8px 12px;border-left:3px solid var(--line);color:var(--mut)}\\n  .bars{display:flex;gap:4px;align-items:flex-end;height:40px;margin-top:8px}\\n  .bars span{width:16px;border-radius:4px 4px 0 0;background:var(--mut);opacity:.75}\\n  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin-bottom:14px}\\n  .kpi b{display:block;font-size:28px}.empty{color:var(--mut);text-align:center;padding:40px}\\n  table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line)}\\n</style>\";\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst rows = $input.all().map(i => i.json).filter(r => r.id);\nconst color = { pendiente: 'amarillo', aprobada: 'ok', rechazada: 'rojo' };\nconst n = e => rows.filter(r => r.estado === e).length;\nconst tiempos = rows.filter(r => r.minutos != null).map(r => r.minutos);\nconst prom = tiempos.length ? Math.round(tiempos.reduce((a, b) => a + b, 0) / tiempos.length) : null;\nconst filas = rows.map(r => '<tr><td><b>' + r.codigo + '</b><div class=\"mut\">' + esc(r.recibida) + '</div></td>' +\n  '<td>' + esc(r.alumno) + '<div class=\"mut\">' + esc(r.rep_nombre) + '</div></td>' +\n  '<td>' + esc(r.fechas) + '<div class=\"mut\">' + r.n_faltas + ' falta(s)</div></td>' +\n  '<td>' + esc(r.motivo) + (r.tiene_certificado ? ' 📎' : '') + '</td>' +\n  '<td><span class=\"chip ' + color[r.estado] + '\">' + r.estado.toUpperCase() + '</span>' +\n  (r.decidido_por ? '<div class=\"mut\">' + esc(r.decidido_por) + (r.minutos != null ? ' · ' + r.minutos + ' min' : '') + '</div>' : '') + '</td>' +\n  '<td>' + (r.estado === 'aprobada' ? (r.moodle_ok ? '✅ Justificada' : '⚠️ Revisar') : '–') + '</td></tr>').join('');\nconst html = '<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\"><title>Ventanilla Única · Secretaría</title>' + CSS +\n  '<style>.ok{background:var(--ok)}</style></head><body><main>' +\n  '<h1>Ventanilla Única · Secretaría</h1><p class=\"sub\">Justificaciones recibidas por Telegram. La IA prepara los datos; la tutora aprueba; Moodle se actualiza solo.</p>' +\n  '<div class=\"kpis\">' +\n  '<div class=\"card kpi\"><span class=\"mut\">Pendientes</span><b>' + n('pendiente') + '</b></div>' +\n  '<div class=\"card kpi\"><span class=\"mut\">Aprobadas</span><b>' + n('aprobada') + '</b></div>' +\n  '<div class=\"card kpi\"><span class=\"mut\">Rechazadas</span><b>' + n('rechazada') + '</b></div>' +\n  '<div class=\"card kpi\"><span class=\"mut\">Tiempo medio de respuesta</span><b>' + (prom == null ? '–' : prom + ' min') + '</b></div>' +\n  '</div><div class=\"card\"><table><tr><th>Solicitud</th><th>Alumno / representante</th><th>Faltas</th><th>Motivo</th><th>Estado</th><th>Moodle</th></tr>' +\n  (filas || '<tr><td colspan=\"6\" class=\"mut\">Aún no hay solicitudes.</td></tr>') + '</table></div></main></body></html>';\nreturn [{ json: { html } }];"
-      },
-      "position": [
-        480,
-        360
-      ]
-    },
-    {
-      "id": "n38",
-      "name": "Responder HTML secretaría",
-      "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.1,
-      "parameters": {
-        "respondWith": "text",
-        "responseBody": "={{ $json.html }}",
-        "options": {
-          "responseHeaders": {
-            "entries": [
-              {
-                "name": "Content-Type",
-                "value": "text/html; charset=utf-8"
-              }
-            ]
-          }
-        }
-      },
-      "position": [
-        720,
-        360
+        540
       ]
     }
   ],
   "connections": {
+    "GET /webhook/panel/secretaria": {
+      "main": [
+        [
+          {
+            "node": "Solicitudes y avisos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Solicitudes y avisos": {
+      "main": [
+        [
+          {
+            "node": "Moodle: estudiantes del curso (conector 01)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Moodle: estudiantes del curso (conector 01)": {
+      "main": [
+        [
+          {
+            "node": "HTML panel secretaría",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTML panel secretaría": {
+      "main": [
+        [
+          {
+            "node": "Responder HTML secretaría",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST /webhook/panel/secretaria/familia": {
+      "main": [
+        [
+          {
+            "node": "Validar ficha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar ficha": {
+      "main": [
+        [
+          {
+            "node": "¿Ficha válida?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Ficha válida?": {
+      "main": [
+        [
+          {
+            "node": "¿Nuevo enlace?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder error de ficha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Nuevo enlace?": {
+      "main": [
+        [
+          {
+            "node": "Generar enlace nuevo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Guardar ficha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generar enlace nuevo": {
+      "main": [
+        [
+          {
+            "node": "Responder ficha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar ficha": {
+      "main": [
+        [
+          {
+            "node": "Responder ficha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "GET /webhook/panel/dece": {
       "main": [
         [
@@ -257,72 +497,6 @@
         [
           {
             "node": "Responder HTML DECE",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "GET /webhook/panel/docente": {
-      "main": [
-        [
-          {
-            "node": "Resumen agregado del curso",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Resumen agregado del curso": {
-      "main": [
-        [
-          {
-            "node": "HTML panel docente",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "HTML panel docente": {
-      "main": [
-        [
-          {
-            "node": "Responder HTML docente",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "GET /webhook/panel/secretaria": {
-      "main": [
-        [
-          {
-            "node": "Solicitudes",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Solicitudes": {
-      "main": [
-        [
-          {
-            "node": "HTML panel secretaría",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "HTML panel secretaría": {
-      "main": [
-        [
-          {
-            "node": "Responder HTML secretaría",
             "type": "main",
             "index": 0
           }

@@ -76,6 +76,7 @@ services:
       DECE_PHONE: ${DECE_PHONE:-}
       # Telegram (opcional): token del bot creado con @BotFather. Poner TELEGRAM_BOT_TOKEN en .env
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-ventanilla_unica_bot}
     ports:
       - "5679:5678"
     volumes:

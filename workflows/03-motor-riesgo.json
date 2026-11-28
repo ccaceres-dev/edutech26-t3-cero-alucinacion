@@ -1,8 +1,8 @@
 {
-  "name": "03 · Motor de riesgo → alerta al DECE",
+  "name": "03 · Motor de riesgo (faltas) → alerta al DECE",
   "nodes": [
     {
-      "id": "n16",
+      "id": "n1",
       "name": "POST /webhook/riesgo",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -19,13 +19,13 @@
       "webhookId": "eight-pulse-riesgo"
     },
     {
-      "id": "n17",
-      "name": "Historial del alumno",
+      "id": "n2",
+      "name": "Contexto del alumno",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "parameters": {
         "operation": "executeQuery",
-        "query": "SELECT\n  COALESCE((SELECT json_agg(c ORDER BY c.fecha) FROM (\n      SELECT fecha::text, animo, energia, riesgo, transcripcion, nombre\n      FROM checkins WHERE moodle_userid = $1 AND fecha > CURRENT_DATE - 21) c), '[]'::json) AS historial,\n  COALESCE((SELECT json_agg(DISTINCT nivel) FROM alertas\n      WHERE moodle_userid = $1 AND creado::date = CURRENT_DATE), '[]'::json) AS alertas_hoy",
+        "query": "SELECT\n  COALESCE((SELECT json_agg(DISTINCT nivel) FROM alertas\n      WHERE moodle_userid = $1 AND creado::date = CURRENT_DATE), '[]'::json) AS alertas_hoy,\n  (SELECT to_char(max(enviado) AT TIME ZONE 'America/Guayaquil', 'DD/MM HH24:MI') FROM avisos WHERE moodle_userid = $1) AS avisado,\n  (SELECT estado FROM solicitudes WHERE moodle_userid = $1 ORDER BY creado DESC LIMIT 1) AS ultima_solicitud",
         "options": {
           "queryReplacement": "={{ [Number($json.body.moodle_userid)] }}"
         }
@@ -42,7 +42,7 @@
       }
     },
     {
-      "id": "n18",
+      "id": "n3",
       "name": "Moodle: asistencia (conector)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -59,12 +59,12 @@
       "continueOnFail": true
     },
     {
-      "id": "n19",
+      "id": "n4",
       "name": "Reglas de riesgo",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "parameters": {
-        "jsCode": "const body = $('POST /webhook/riesgo').first().json.body;\nconst id = Number(body.moodle_userid);\nconst { historial = [], alertas_hoy = [] } = $('Historial del alumno').first().json;\nconst asis = ($json.alumnos || []).find(a => Number(a.alumno) === id) || null;\nconst nombre = body.nombre || asis?.nombre || historial.at(-1)?.nombre || ('Alumno ' + id);\n\nconst hoy = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10); // hora de Quito\nconst ultimo = historial.at(-1);\nconst animos = historial.map(h => h.animo);\nconst prom = xs => xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : null;\n\nconst alertas = [];\nconst add = (nivel, motivo, pregunta) => { if (!alertas_hoy.includes(nivel)) alertas.push({ nivel, motivo, pregunta }); };\n\n// 🔴 Palabras de riesgo en el check-in de hoy: inmediata\nif (ultimo && ultimo.fecha === hoy && ultimo.riesgo !== 'ninguno') {\n  add('rojo',\n    'En su check-in de hoy mencionó algo que requiere atención inmediata: \"' + (ultimo.transcripcion || '').slice(0, 160) + '\"',\n    'Hola, ¿tienes unos minutos para conversar? Quería saber cómo estás de verdad.');\n}\n\n// 🟠 3 check-ins seguidos con ánimo bajo (≤ 2), o caída brusca frente a su propio promedio\nconst ult3 = animos.slice(-3);\nconst previos = animos.slice(0, -1);\nif (ult3.length === 3 && ult3.every(a => a <= 2)) {\n  add('naranja', 'Tres check-ins seguidos con ánimo bajo (' + ult3.join(', ') + ' de 5).',\n    'He notado que estos días has estado más bajoneado/a. ¿Pasó algo que quieras contarme?');\n} else if (ultimo && ultimo.fecha === hoy && previos.length >= 3 && ultimo.animo <= prom(previos) - 2) {\n  add('naranja', 'Caída brusca de ánimo hoy (' + ultimo.animo + ' de 5; su promedio es ' + prom(previos).toFixed(1) + ').',\n    '¿Cómo te fue ayer y esta mañana? Te noto distinto/a hoy.');\n}\n\n// 🟡 Señal cruzada: ánimo a la baja + faltas sin justificar en Moodle\nconst tendencia = animos.length >= 4 && prom(animos.slice(-3)) <= prom(animos.slice(0, -3)) - 1;\nif (asis && asis.faltasSeguidas >= 2 && (tendencia || ult3.some(a => a <= 2))) {\n  add('amarillo', 'Su ánimo venía bajando (' + animos.slice(-4).join(' → ') + ') y ahora lleva ' + asis.faltasSeguidas + ' faltas seguidas sin justificar en Moodle.',\n    'Llamar al representante para saber cómo está y si necesita apoyo para volver.');\n} else if (asis && asis.faltasSeguidas >= 3) {\n  add('amarillo', 'Lleva ' + asis.faltasSeguidas + ' faltas seguidas sin justificar en Moodle.',\n    'Contactar al tutor y al representante para conocer el motivo de las ausencias.');\n}\n\nreturn [{ json: {\n  moodle_userid: id, nombre, alertas,\n  contexto: { checkins: historial.length, animos: animos.slice(-7), asistencia: asis },\n} }];"
+        "jsCode": "const body = $('POST /webhook/riesgo').first().json.body;\nconst id = Number(body.moodle_userid);\nconst c = $('Contexto del alumno').first().json;\nconst alertasHoy = c.alertas_hoy || [];\nconst asis = ($json.alumnos || []).find(a => Number(a.alumno) === id) || null;\nconst nombre = body.nombre || asis?.nombre || ('Alumno ' + id);\n\nconst LIMITE = Number($env.LIMITE_FALTAS || 5);\nconst sinJust = asis?.faltas || 0, just = asis?.justificadas || 0, total = sinJust + just;\nconst seguidas = asis?.faltasSeguidas || 0;\nconst dm = f => f.slice(8, 10) + '/' + f.slice(5, 7);\nconst familia = c.avisado\n  ? 'Familia notificada por Telegram (' + c.avisado + ')' + (c.ultima_solicitud ? '; justificación ' + c.ultima_solicitud + '.' : '; aún sin respuesta.')\n  : 'La familia aún no tiene Telegram vinculado: no se la pudo notificar.';\n\nconst alertas = [];\nconst add = (nivel, motivo, pregunta) => { if (!alertasHoy.includes(nivel)) alertas.push({ nivel, motivo, pregunta }); };\n\nif (asis && total >= LIMITE) {\n  add('rojo', 'Llegó al límite de faltas: ' + total + ' de ' + LIMITE + ' permitidas (' + sinJust + ' sin justificar, ' + just + ' justificadas). ' + familia,\n    'Citar a la familia y a la tutora para revisar la situación antes de que afecte el año lectivo.');\n}\nif (asis && seguidas >= 3) {\n  const fechas = (asis.faltasDetalle || []).slice(-seguidas).map(x => dm(x.fecha)).join(', ');\n  add('naranja', 'Faltas reiteradas sin justificar: ' + seguidas + ' seguidas (' + fechas + '). ' + familia,\n    'Llamar a la familia para conocer el motivo de las ausencias y ofrecer apoyo.');\n}\n\nreturn [{ json: { moodle_userid: id, nombre, alertas,\n  contexto: { sin_justificar: sinJust, justificadas: just, total, limite: LIMITE, seguidas } } }];"
       },
       "position": [
         720,
@@ -72,7 +72,7 @@
       ]
     },
     {
-      "id": "n20",
+      "id": "n5",
       "name": "¿Hay alertas nuevas?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -106,7 +106,7 @@
       ]
     },
     {
-      "id": "n21",
+      "id": "n6",
       "name": "Guardar alertas",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -129,12 +129,12 @@
       }
     },
     {
-      "id": "n22",
+      "id": "n7",
       "name": "Armar mensaje al DECE",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "parameters": {
-        "jsCode": "const r = $('Reglas de riesgo').first().json;\nconst icono = { rojo: '🔴', naranja: '🟠', amarillo: '🟡' };\nconst lineas = r.alertas.map(a => icono[a.nivel] + ' ' + a.motivo + '\\n💬 Sugerencia: ' + a.pregunta);\nconst texto = '*Eight Pulse · Alerta para DECE*\\n' + r.nombre + '\\n\\n' + lineas.join('\\n\\n') +\n  '\\n\\nEsta alerta no es un diagnóstico. Revisa el panel: http://localhost:5679/webhook/panel/dece';\nreturn [{ json: { texto, enviar: Boolean($env.EVOLUTION_URL && $env.DECE_PHONE) } }];"
+        "jsCode": "const r = $('Reglas de riesgo').first().json;\nconst icono = { rojo: '🔴', naranja: '🟠', amarillo: '🟡' };\nconst lineas = r.alertas.map(a => icono[a.nivel] + ' ' + a.motivo + '\\n💬 Sugerencia: ' + a.pregunta);\nconst texto = '*Ventanilla Única · Alerta para el DECE*\\n' + r.nombre + '\\n\\n' + lineas.join('\\n\\n') +\n  '\\n\\nPanel: http://localhost:5679/webhook/panel/dece';\nreturn [{ json: { texto, enviar: Boolean($env.EVOLUTION_URL && $env.DECE_PHONE) } }];"
       },
       "position": [
         1440,
@@ -142,7 +142,7 @@
       ]
     },
     {
-      "id": "n25",
+      "id": "n10",
       "name": "Telegram al DECE (flujo 07)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -163,7 +163,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n23",
+      "id": "n8",
       "name": "¿WhatsApp configurado?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -197,7 +197,7 @@
       ]
     },
     {
-      "id": "n24",
+      "id": "n9",
       "name": "WhatsApp al DECE (Evolution)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -227,7 +227,7 @@
       "continueOnFail": true
     },
     {
-      "id": "n26",
+      "id": "n11",
       "name": "Responder",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
@@ -247,14 +247,14 @@
       "main": [
         [
           {
-            "node": "Historial del alumno",
+            "node": "Contexto del alumno",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Historial del alumno": {
+    "Contexto del alumno": {
       "main": [
         [
           {

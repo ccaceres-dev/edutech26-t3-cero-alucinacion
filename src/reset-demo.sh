@@ -1,20 +1,19 @@
 #!/usr/bin/env bash
 # Deja la demo en su estado inicial (correr antes de cada ensayo y antes del pitch):
-#  - Moodle: vuelve a marcar la asistencia sintética (Mateo: 3 faltas SIN justificar)
-#  - Check-ins de los últimos 7 días, sin alertas
-#  - Solicitudes de la Ventanilla borradas
-#  - Barrido: deja lista la alerta amarilla de Mateo
-# Los vínculos de Telegram (quién es representante, tutor, DECE) se conservan.
+#  - Moodle: vuelve a marcar la asistencia sintética
+#      Mateo Ruiz (est07): 3 faltas seguidas SIN justificar      → aviso a la familia + 🟠 DECE
+#      est15: llega al límite (3 justificadas + 2 sin justificar) → 🔴 DECE
+#  - Borra avisos, solicitudes y alertas
+# Los vínculos de Telegram (representante, tutora, DECE) se conservan.
+# En la demo, el detector se corre EN VIVO: curl -X POST http://localhost:5679/webhook/barrido
 # Uso: bash src/reset-demo.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export MSYS_NO_PATHCONV=1
-export $(grep -v '^#' .env | xargs)
+set -a; . ./.env; set +a
 
 node src/seed-moodle.js
 node src/seed-familias.js | docker exec -i pulse-db psql -q -U pulse -d pulse
-node src/seed-checkins.js | docker exec -i pulse-db psql -q -U pulse -d pulse
-docker exec pulse-db psql -q -U pulse -d pulse -c "TRUNCATE solicitudes RESTART IDENTITY;"
-curl -s -X POST http://localhost:5679/webhook/barrido
+docker exec pulse-db psql -q -U pulse -d pulse -c "TRUNCATE solicitudes RESTART IDENTITY; TRUNCATE avisos; TRUNCATE alertas RESTART IDENTITY;"
 echo
-echo "Demo lista: Mateo 🟡 en http://localhost:5679/webhook/panel/dece"
+echo "Demo lista. Para empezar: curl -X POST http://localhost:5679/webhook/barrido"

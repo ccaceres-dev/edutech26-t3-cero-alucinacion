@@ -6,6 +6,7 @@
 // Casos que deja preparados para la demo:
 //   est07 "Mateo Ruiz"      -> faltó los 3 últimos días sin justificar (señal para el motor de riesgo)
 //   est12 "Valentina Cruz"  -> atrasos frecuentes
+//   est15                   -> llega al límite de faltas (5): 3 justificadas + 2 sin justificar → 🔴 DECE
 //   el resto                -> asistencia normal con algún atraso aleatorio
 
 import { moodle } from './moodle.js';
@@ -122,6 +123,9 @@ async function main() {
       if (rand() < 0.03) code = 'A';
       if (stu.n === 12 && rand() < 0.6) code = 'L';
       if (stu.n === 7 && daysFromEnd < 3) code = 'A';
+      // est15: llega al límite de faltas (5): 3 ya justificadas al inicio + 2 sin justificar
+      if (stu.n === 15 && [9, 7, 5].includes(daysFromEnd)) code = 'E';
+      if (stu.n === 15 && [3, 1].includes(daysFromEnd)) code = 'A';
       await moodle('mod_attendance_update_user_status', {
         sessionid: s.id, studentid: stu.id, takenbyid: tutorId, statusid: st[code], statusset: s.statusset,
       });
