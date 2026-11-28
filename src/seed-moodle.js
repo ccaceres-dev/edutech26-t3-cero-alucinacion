@@ -87,6 +87,7 @@ async function main() {
     enrolments: [
       { roleid: 3, userid: tutorId, courseid: course.id },
       { roleid: 4, userid: deceId, courseid: course.id },
+      { roleid: 3, userid: 2, courseid: course.id }, // admin: para ver el curso desde su Dashboard en la demo
       ...students.map((s) => ({ roleid: 5, userid: s.id, courseid: course.id })),
     ],
   });
