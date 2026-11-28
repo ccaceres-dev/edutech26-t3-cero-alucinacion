@@ -31,9 +31,6 @@ Distinguimos dos usos: la **IA dentro del producto** (lo que el usuario final ve
   bot pide los datos por texto.
 - La clasificación puede confundir consultas ambiguas; las categorías `certificado`,
   `pension` y `otro` se derivan a secretaría.
-- La transcripción de voz puede fallar con ruido o acentos fuertes. El nivel de inglés se
-  estima desde el texto transcrito: no evalúa la pronunciación. El ánimo y el riesgo son
-  **estimaciones**, no diagnósticos: siempre las revisa una persona del DECE, y la red de
-  palabras clave escala aunque la IA no detecte el riesgo.
+- Las alertas al DECE no usan IA: son reglas sobre las faltas de Moodle (límite de faltas o 3 faltas seguidas sin justificar).
 - Si OpenAI no responde, se reintenta con el modelo de respaldo; si también falla, el
   representante recibe un mensaje para intentarlo de nuevo.
