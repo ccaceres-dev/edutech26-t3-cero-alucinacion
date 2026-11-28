@@ -181,23 +181,42 @@ return [{ json: { texto, enviar: Boolean($env.EVOLUTION_URL && $env.DECE_PHONE) 
   const CSS = `
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
-  :root{--bg:#f7f7f5;--card:#fff;--ink:#1d1d1f;--mut:#6e6e73;--line:#e5e5e7;--rojo:#d92d20;--naranja:#e8590c;--amarillo:#c99a06;--ok:#2f9e44}
-  @media (prefers-color-scheme:dark){:root{--bg:#111113;--card:#1c1c1f;--ink:#f2f2f2;--mut:#a1a1a6;--line:#2c2c30}}
-  *{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--ink)}
-  main{max-width:960px;margin:0 auto;padding:28px 20px 60px}h1{font-size:24px;margin:0 0 4px}
-  .sub{color:var(--mut);margin:0 0 24px}.grid{display:grid;gap:14px}
-  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
-  .chip{display:inline-block;font-size:12px;font-weight:600;padding:2px 10px;border-radius:99px;color:#fff}
+  :root{color-scheme:light;--bg:#f4f1ea;--card:#fff;--ink:#1f2a37;--mut:#5f6b7a;--line:#e3ddd0;--azul:#1e3a5f;--azul2:#2c5282;--oro:#d4a017;
+        --rojo:#c0392b;--naranja:#d9730d;--amarillo:#b7950b;--ok:#2e7d4f}
+  *{box-sizing:border-box}body{margin:0;font:15px/1.55 "Nunito","Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+  .top{background:linear-gradient(135deg,var(--azul),var(--azul2));color:#fff;border-bottom:4px solid var(--oro)}
+  .top .in{max-width:1040px;margin:0 auto;padding:18px 20px;display:flex;align-items:center;gap:16px}
+  .escudo{width:52px;height:52px;flex:none;border-radius:12px;background:#fff;display:grid;place-items:center;font-size:28px;box-shadow:0 2px 6px rgba(0,0,0,.2)}
+  .top .inst{font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.85}
+  .top h1{color:#fff;font-size:24px;margin:2px 0 0;font-weight:800}
+  .top .curso{margin-left:auto;text-align:right;font-size:13px;opacity:.9}
+  .top .curso b{display:block;font-size:15px;color:var(--oro)}
+  main{max-width:1040px;margin:0 auto;padding:22px 20px 60px}
+  .sub{color:var(--mut);margin:0 0 22px;padding:12px 16px;background:#fffaf0;border:1px solid #f0e2bd;border-left:4px solid var(--oro);border-radius:10px}
+  .grid{display:grid;gap:14px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;box-shadow:0 1px 3px rgba(31,42,55,.06)}
+  .chip{display:inline-block;font-size:11px;font-weight:800;letter-spacing:.04em;padding:3px 10px;border-radius:99px;color:#fff}
   .rojo{background:var(--rojo)}.naranja{background:var(--naranja)}.amarillo{background:var(--amarillo)}
   .row{display:flex;justify-content:space-between;gap:12px;align-items:baseline;flex-wrap:wrap}
-  .name{font-weight:650;font-size:17px}.mut{color:var(--mut);font-size:13px}
-  .q{margin-top:8px;padding:8px 12px;border-left:3px solid var(--line);color:var(--mut)}
+  .name{font-weight:800;font-size:17px;color:var(--azul)}.mut{color:var(--mut);font-size:13px}
+  .q{margin-top:10px;padding:10px 14px;border-left:4px solid var(--oro);background:#fffaf0;border-radius:0 8px 8px 0;color:var(--ink)}
   .bars{display:flex;gap:4px;align-items:flex-end;height:40px;margin-top:8px}
-  .bars span{width:16px;border-radius:4px 4px 0 0;background:var(--mut);opacity:.75}
-  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin-bottom:14px}
-  .kpi b{display:block;font-size:28px}.empty{color:var(--mut);text-align:center;padding:40px}
-  table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line)}
+  .bars span{width:16px;border-radius:4px 4px 0 0;background:var(--azul2);opacity:.75}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin-bottom:16px}
+  .kpi{border-top:4px solid var(--azul2)}.kpi b{display:block;font-size:32px;font-weight:800;color:var(--azul);line-height:1.2;margin-top:4px}
+  .kpi:nth-child(1){border-top-color:var(--oro)}.kpi:nth-child(2){border-top-color:var(--amarillo)}
+  .kpi:nth-child(3){border-top-color:var(--ok)}.kpi:nth-child(4){border-top-color:var(--rojo)}.kpi:nth-child(5){border-top-color:var(--azul2)}
+  .empty{color:var(--mut);text-align:center;padding:40px}
+  table{width:100%;border-collapse:collapse}
+  th{text-align:left;padding:10px 8px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--azul);background:#eef2f7;border-bottom:2px solid #d5deea}
+  td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  tr:hover td{background:#faf8f3}
+  h2.sec{font-size:15px;color:var(--azul);margin:26px 0 10px;text-transform:uppercase;letter-spacing:.06em}
 </style>`;
+  // Encabezado institucional común a los paneles (colegio ficticio de la demo)
+  const TOP = (icono, titulo) => `<header class="top"><div class="in"><div class="escudo">${icono}</div>` +
+    `<div><div class="inst">Unidad Educativa · demo (ficticia)</div><h1>${titulo}</h1></div>` +
+    `<div class="curso">Curso<b>9.º EGB "A" · 2026</b></div></div></header>`;
 
   // DECE
   const whDece = webhook('GET /webhook/panel/dece', 'panel/dece', 'GET');
@@ -224,8 +243,8 @@ const tarjetas = rows.map(r => \`
     \${(r.justificaciones || []).map(j => '<div class="mut">📝 Justificación de la familia (' + esc(j.estado) + '): ' + esc(j.motivo) + ' · ' + esc(j.fechas) + '</div>').join('')}
     <div class="q">💬 \${esc(r.pregunta)}</div>
   </div>\`).join('');
-const html = '<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Ventanilla Única · DECE</title>' + CSS + '</head><body><main>' +
-  '<h1>Panel DECE</h1><p class="sub">Alertas por faltas de los últimos 7 días: límite superado o faltas reiteradas sin justificar. Tú decides qué hacer.</p>' +
+const html = '<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Ventanilla Única · DECE</title>' + CSS + '</head><body>' + ${JSON.stringify(TOP('🧭', 'DECE · Alertas por faltas'))} + '<main>' +
+  '<p class="sub">Alertas por faltas de los últimos 7 días: límite superado o faltas reiteradas sin justificar. Tú decides qué hacer.</p>' +
   '<div class="grid">' + (tarjetas || '<div class="card empty">Sin alertas. 🌱</div>') + '</div></main></body></html>';
 return [{ json: { html } }];
 `);
@@ -276,13 +295,17 @@ document.getElementById('ficha').addEventListener('submit', function (e) {
 });
 `;
   const FAMILIA_CSS = `
-.btn{display:inline-block;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:4px 10px;font-size:13px;cursor:pointer}
-.btn.pri{background:#0a7cff;border-color:#0a7cff;color:#fff;font-weight:600;padding:8px 16px;font-size:14px}
-.ficha{display:grid;grid-template-columns:1fr 1fr;gap:12px}.ficha label.f{display:block;font-size:13px;color:var(--mut)}
-.ficha input[type=text],.ficha input[type=tel],.ficha input[type=search]{width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit}
-#listaAlumnos{grid-column:1/-1;max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:8px;display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:4px}
-#listaAlumnos label{display:flex;gap:6px;align-items:center;font-size:14px;cursor:pointer}
-.link{font-family:ui-monospace,monospace;font-size:12px;word-break:break-all}
+.btn{display:inline-block;border:1px solid #cfd8e3;background:#fff;color:var(--azul);border-radius:8px;padding:5px 12px;font-size:13px;font-weight:700;cursor:pointer}
+.btn:hover{background:#eef2f7}
+.btn.pri{background:var(--azul);border-color:var(--azul);color:#fff;font-weight:800;padding:10px 20px;font-size:14px}
+.btn.pri:hover{background:var(--azul2)}
+.ficha{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:8px}.ficha label.f{display:block;font-size:13px;font-weight:700;color:var(--azul);margin-bottom:4px}
+.ficha input[type=text],.ficha input[type=tel],.ficha input[type=search]{width:100%;padding:10px 12px;border:1px solid #cfd8e3;border-radius:8px;background:#fbfcfe;color:var(--ink);font:inherit}
+.ficha input:focus{outline:2px solid var(--oro);border-color:var(--oro)}
+#listaAlumnos{grid-column:1/-1;max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:10px;background:#fcfbf8;display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:4px}
+#listaAlumnos label{display:flex;gap:8px;align-items:center;font-size:14px;cursor:pointer;padding:4px 8px;border-radius:6px}
+#listaAlumnos label:hover{background:#eef2f7}#listaAlumnos input{accent-color:var(--azul)}
+.link{font-family:ui-monospace,monospace;font-size:12px;word-break:break-all;color:var(--azul2)}
 `;
 
   const whSec = webhook('GET /webhook/panel/secretaria', 'panel/secretaria', 'GET');
@@ -362,15 +385,15 @@ const registro = '<div class="card" style="margin-top:14px"><div class="row"><sp
       '" data-ids="' + esc(JSON.stringify(f.ids || [])) + '" onclick="editarFicha(this)">✎ Editar / agregar estudiante</button></td></tr>'; }).join('') + '</table></div>';
 
 const html = '<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Ventanilla Única · Secretaría</title>' + CSS +
-  '<style>.ok{background:var(--ok)}' + FAMILIA_CSS + '</style></head><body><main>' +
-  '<h1>Ventanilla Única · Secretaría</h1><p class="sub">Moodle registra la falta → el sistema avisa a la familia → la IA prepara la justificación → la tutora aprueba → Moodle se actualiza solo.</p>' +
+  '<style>.ok{background:var(--ok)}' + FAMILIA_CSS + '</style></head><body>' + ${JSON.stringify(TOP('🏫', 'Ventanilla Única · Secretaría'))} + '<main>' +
+  '<p class="sub">📋 Moodle registra la falta → el sistema avisa a la familia → la IA prepara la justificación → la tutora aprueba → Moodle se actualiza solo.</p>' +
   '<div class="kpis">' +
-  '<div class="card kpi"><span class="mut">Faltas notificadas a familias</span><b>' + (d.faltas_notificadas ?? 0) + '</b><span class="mut">' + (d.familias_notificadas ?? 0) + ' familia(s)</span></div>' +
-  '<div class="card kpi"><span class="mut">Pendientes</span><b>' + n('pendiente') + '</b></div>' +
-  '<div class="card kpi"><span class="mut">Aprobadas</span><b>' + n('aprobada') + '</b></div>' +
-  '<div class="card kpi"><span class="mut">Rechazadas</span><b>' + n('rechazada') + '</b></div>' +
-  '<div class="card kpi"><span class="mut">Tiempo medio de aprobación</span><b>' + (prom == null ? '–' : prom + ' min') + '</b></div>' +
-  '</div><div class="card"><table><tr><th>Solicitud</th><th>Alumno / representante</th><th>Faltas</th><th>Motivo</th><th>Estado</th><th>Moodle</th></tr>' +
+  '<div class="card kpi"><span class="mut">🔔 Faltas notificadas a familias</span><b>' + (d.faltas_notificadas ?? 0) + '</b><span class="mut">' + (d.familias_notificadas ?? 0) + ' familia(s)</span></div>' +
+  '<div class="card kpi"><span class="mut">⏳ Pendientes</span><b>' + n('pendiente') + '</b></div>' +
+  '<div class="card kpi"><span class="mut">✅ Aprobadas</span><b>' + n('aprobada') + '</b></div>' +
+  '<div class="card kpi"><span class="mut">❌ Rechazadas</span><b>' + n('rechazada') + '</b></div>' +
+  '<div class="card kpi"><span class="mut">⏱️ Tiempo medio de aprobación</span><b>' + (prom == null ? '–' : prom + ' min') + '</b></div>' +
+  '</div><h2 class="sec">📝 Solicitudes de justificación</h2><div class="card"><table><tr><th>Solicitud</th><th>Alumno / representante</th><th>Faltas</th><th>Motivo</th><th>Estado</th><th>Moodle</th></tr>' +
   (filas || '<tr><td colspan="6" class="mut">Aún no hay solicitudes.</td></tr>') + '</table></div>' +
   ficha + registro + '<script>' + FAMILIA_JS + '</script></main></body></html>';
 return [{ json: { html } }];
@@ -1341,7 +1364,9 @@ return [{ json: { chat_id: b.chat_id, texto: String(b.texto || '').trim(), anali
 SELECT v.usuario, true AS verificado,
   (SELECT count(*) FROM consultas_log l WHERE l.chat_id = v.chat_id AND l.creado > now() - interval '1 hour'
      AND l.tipo NOT LIKE 'verificacion%')::int AS consultas_hora,
-  (SELECT json_agg(json_build_object('id', r.moodle_userid, 'rep_nombre', r.nombre)) FROM representantes r WHERE r.usuario = v.usuario) AS hijos
+  (SELECT json_agg(json_build_object('id', r.moodle_userid, 'rep_nombre', r.nombre)) FROM representantes r WHERE r.usuario = v.usuario) AS hijos,
+  (SELECT json_build_object('pregunta', c.pregunta, 'respuesta', c.respuesta) FROM consulta_contexto c
+     WHERE c.chat_id = v.chat_id AND c.actualizado > now() - interval '20 minutes') AS previo
 FROM telegram_vinculos v WHERE v.chat_id = $1 AND v.rol = 'representante'
 `, '={{ [$json.chat_id] }}');
   autorizar.alwaysOutputData = true;
@@ -1355,7 +1380,7 @@ if (!a.usuario || !a.verificado)
 if (a.consultas_hora >= 20) return negar('⏳ Hiciste muchas consultas en la última hora. Intenta de nuevo más tarde.', 'limite');
 const hijos = (a.hijos || []).filter(h => h.id);
 if (!hijos.length) return negar('No encuentro estudiantes asociados a tu usuario. Comunícate con secretaría.', 'sin_hijos');
-return [{ json: { autorizado: true, chat_id: d.chat_id, usuario: a.usuario, rep_nombre: hijos[0].rep_nombre, hijos_ids: hijos.map(h => Number(h.id)) } }];
+return [{ json: { autorizado: true, chat_id: d.chat_id, usuario: a.usuario, rep_nombre: hijos[0].rep_nombre, hijos_ids: hijos.map(h => Number(h.id)), previo: a.previo || null } }];
 `);
   const autorizado = ifTrue('¿Autorizado?', '={{ $json.autorizado }}');
   const asistencia = node('Moodle: asistencia (conector 01)', 'n8n-nodes-base.httpRequest', 4.2, {
@@ -1379,6 +1404,10 @@ Clasifica SOLO lo que pide. No respondas la pregunta ni inventes datos:
   entregas, fechas de entrega), "general" (resumen o novedades), "justificacion" (está JUSTIFICANDO una falta: cuenta un motivo
   como "faltó por gripe"), u "otro" (saludo u otra cosa).
 - periodo: "esta_semana" (por defecto), "semana_pasada" o "periodo" (todo el periodo / en total).
+- filtro_tareas: solo si pregunta por tareas: "atrasadas" (atrasadas, vencidas, que no entregó), "pendientes" (por entregar),
+  "entregadas", o "" (todas).
+- Si el mensaje es una repregunta corta ("¿por qué?", "¿y en inglés?", "¿y la semana pasada?"), usa la
+  CONVERSACIÓN PREVIA para decidir tipo, materia, hijo y periodo.
 - materia: la materia por la que pregunta (ej. "Lengua", "Matemática", "Inglés"), o "" si no nombra una.
 - hijo: el nombre del estudiante tal como lo escribió el representante, o "" si no nombra a nadie.
   Si pregunta por alguien que NO está en la lista de sus hijos, clasifica igual la pregunta (no uses "otro")
@@ -1390,14 +1419,16 @@ const schema = {
     periodo: { type: 'string', enum: ['esta_semana', 'semana_pasada', 'periodo'] },
     hijo: { type: 'string' },
     materia: { type: 'string' },
+    filtro_tareas: { type: 'string', enum: ['', 'atrasadas', 'pendientes', 'entregadas'] },
   },
-  required: ['tipo', 'periodo', 'hijo', 'materia'],
+  required: ['tipo', 'periodo', 'hijo', 'materia', 'filtro_tareas'],
   additionalProperties: false,
 };
 const openai = {
   temperature: 0,
   response_format: { type: 'json_schema', json_schema: { name: 'consulta_padres', strict: true, schema } },
-  messages: [{ role: 'system', content: PROMPT }, { role: 'user', content: 'Mensaje del representante: ' + d.texto }],
+  messages: [{ role: 'system', content: PROMPT + (a.previo ? '\\n\\nCONVERSACIÓN PREVIA (hace pocos minutos):\\nPregunta: ' + a.previo.pregunta + '\\nRespuesta: ' + String(a.previo.respuesta).slice(0, 600) : '') },
+    { role: 'user', content: 'Mensaje del representante: ' + d.texto }],
 };
 return [{ json: { ...base, modo: 'openai', openai } }];
 `);
@@ -1448,7 +1479,7 @@ let desde, hasta;
 if (a.periodo === 'semana_pasada') { desde = iso(mas(lunes, -7)); hasta = iso(mas(lunes, -1)); }
 else if (a.periodo === 'periodo') { desde = (hijo.detalle || [])[0]?.fecha || iso(lunes); hasta = iso(hoy); }
 else { desde = iso(lunes); hasta = iso(mas(lunes, 6)); }
-return [{ json: { accion: 'datos', chat_id: p.chat_id, usuario: p.usuario, tipo: a.tipo, periodo: a.periodo, materia: a.materia || '', desde, hasta,
+return [{ json: { accion: 'datos', chat_id: p.chat_id, usuario: p.usuario, tipo: a.tipo, periodo: a.periodo, materia: a.materia || '', filtro_tareas: a.filtro_tareas || '', desde, hasta,
   hijo: { id: Number(hijo.alumno), nombre: hijo.nombre, sesiones: hijo.sesiones, presentes: hijo.presentes, atrasos: hijo.atrasos,
     faltas: hijo.faltas, justificadas: hijo.justificadas, porcentaje: hijo.porcentaje, detalle: hijo.detalle || [] } } }];
 `);
@@ -1524,7 +1555,15 @@ const bloqueNotas = () => {
   const todas = (ac.notas || []).filter(x => x.nota !== null);
   const ns = todas.filter(deMateria);
   if (clave && !(ac.notas || []).some(deMateria)) return materiaNoEncontrada();
-  if (clave && !ns.length) return '📚 ' + nom + ' todavía no tiene nota en ' + materias.find(m => deMateria({ nombre: m })) + '.';
+  if (clave && !ns.length) {
+    // Explica POR QUÉ no hay nota, con el estado real de sus tareas en esa materia
+    const mat = materias.find(m => deMateria({ nombre: m }));
+    const tm = (ac.tareas || []).filter(deMateria);
+    const porque = tm.map(t => t.estado === 'pendiente' ? 'la tarea "' + t.nombre.split(' · ').slice(1).join(' · ') + '" vence el ' + t.vence_txt + ' y aún no se califica'
+      : t.estado === 'vencida' ? 'la tarea "' + t.nombre.split(' · ').slice(1).join(' · ') + '" venció el ' + t.vence_txt + ' y no fue entregada'
+      : 'la tarea "' + t.nombre.split(' · ').slice(1).join(' · ') + '" fue entregada y está por calificar').join('; ');
+    return '📚 ' + nom + ' todavía no tiene nota en ' + mat + (porque ? ': ' + porque + '.' : '.');
+  }
   if (!ns.length) return '📚 ' + nom + ' todavía no tiene notas registradas.';
   if (clave) return '📚 ' + materiaDe(ns[0].nombre) + ' · ' + nom + ' (sobre 10)\\n' + ns.map(x => '• ' + x.nombre.split(' · ').slice(1).join(' · ') + ': ' + x.nota).join('\\n');
   return '📚 Notas de ' + nom + ' (sobre 10)\\n' + ns.map(x => '• ' + x.nombre + ': ' + x.nota).join('\\n') +
@@ -1532,11 +1571,14 @@ const bloqueNotas = () => {
 };
 const bloqueTareas = () => {
   if (clave && !(ac.tareas || []).some(deMateria)) return materiaNoEncontrada();
-  const ts = (ac.tareas || []).filter(deMateria);
-  if (!ts.length) return '🗂️ ' + nom + ' no tiene tareas registradas.';
+  // Filtro por estado: "atrasadas" = vencidas sin entregar; "pendientes" = por entregar (incluye atrasadas); "entregadas"
+  const F = { atrasadas: ['vencida'], pendientes: ['pendiente', 'vencida'], entregadas: ['entregada'] }[r.filtro_tareas];
+  const ts = (ac.tareas || []).filter(deMateria).filter(x => !F || F.includes(x.estado));
+  const TIT = { atrasadas: 'Tareas atrasadas', pendientes: 'Tareas por entregar', entregadas: 'Tareas entregadas' }[r.filtro_tareas] || 'Tareas';
+  if (!ts.length) return F ? '🎉 ' + nom + ' no tiene ' + TIT.toLowerCase() + '.' : '🗂️ ' + nom + ' no tiene tareas registradas.';
   const ICO = { entregada: '✅', pendiente: '⏳', vencida: '❌' };
   const txt = { entregada: 'entregada', pendiente: 'pendiente', vencida: 'vencida, sin entregar' };
-  return '🗂️ Tareas de ' + nom + '\\n' + ts.map(x => ICO[x.estado] + ' ' + x.nombre + ' · ' + (x.estado === 'pendiente' ? 'vence ' : 'venció ') + x.vence_txt +
+  return '🗂️ ' + TIT + ' de ' + nom + '\\n' + ts.map(x => ICO[x.estado] + ' ' + x.nombre + ' · ' + (x.estado === 'pendiente' ? 'vence ' : 'venció ') + x.vence_txt +
     ' · ' + txt[x.estado] + (x.nota !== null && x.nota !== undefined ? ' · nota ' + x.nota + '/10' : '')).join('\\n');
 };
 const BLOQUES = { semana: [bloqueSemana], porcentaje: [bloquePorcentaje], notas: [bloqueNotas], tareas: [bloqueTareas],
@@ -1545,6 +1587,11 @@ const BLOQUES = { semana: [bloqueSemana], porcentaje: [bloquePorcentaje], notas:
 const respuesta = (BLOQUES[r.tipo] || BLOQUES.general).map(f => f()).join('\\n\\n');
 return [{ json: { chat_id: r.chat_id, respuesta, log: { usuario: r.usuario, moodle_userid: h.id, tipo: r.tipo, periodo: r.periodo, resultado: 'ok' } } }];
 `);
+  const contexto = sql('Guardar contexto (memoria corta)', `
+INSERT INTO consulta_contexto (chat_id, pregunta, respuesta) VALUES ($1, $2, $3)
+ON CONFLICT (chat_id) DO UPDATE SET pregunta = EXCLUDED.pregunta, respuesta = EXCLUDED.respuesta, actualizado = now()
+`, "={{ [$json.chat_id, $('Leer consulta').first().json.texto, $json.respuesta] }}");
+  contexto.onError = 'continueRegularOutput';
   const msgC = mensaje('Mensaje de la consulta');
   const enviarC = telegramCall('Telegram: respuesta de la consulta');   // un solo bot: attendance
   const logC = registrarLog('Log de la consulta', 'Mensaje de la consulta');
@@ -1558,7 +1605,7 @@ return [{ json: { ok: true, respuesta: m[0]?.payload?.text || null, log: m[0]?.l
   save('10-consulta-padres.json', workflow('10 · Consulta de padres (bot de consultas): verificación + asistencia, % y novedades',
     [whV, leerV, estadoV, decidirV, rutaV, guardarTel, msgTel, intento, evaluar, okCodigo, completar, msgOk, msgV, enviarV, logV,
      whC, leerC, autorizar, checkAut, autorizado, asistencia, prepC, usarIA, iaPrincipal, falloIA, iaRespaldo, resolver, rutaC,
-     aVentanilla, academico, novedades, responder, msgC, enviarC, logC, resultadoC],
+     aVentanilla, academico, novedades, responder, contexto, msgC, enviarC, logC, resultadoC],
     [[whV, leerV], [leerV, estadoV], [estadoV, decidirV], [decidirV, rutaV],
      [rutaV, msgV, 0], [rutaV, guardarTel, 1], [guardarTel, msgTel], [msgTel, msgV],
      [rutaV, intento, 2], [intento, evaluar], [evaluar, okCodigo], [okCodigo, completar, 0], [completar, msgOk], [msgOk, msgV], [okCodigo, msgV, 1],
@@ -1567,7 +1614,7 @@ return [{ json: { ok: true, respuesta: m[0]?.payload?.text || null, log: m[0]?.l
      [autorizado, asistencia, 0], [autorizado, msgC, 1],
      [asistencia, prepC], [prepC, usarIA], [usarIA, iaPrincipal, 0], [usarIA, resolver, 1],
      [iaPrincipal, falloIA], [falloIA, iaRespaldo, 0], [falloIA, resolver, 1], [iaRespaldo, resolver],
-     [resolver, rutaC], [rutaC, msgC, 0], [rutaC, aVentanilla, 1], [rutaC, academico, 2], [academico, novedades], [novedades, responder], [responder, msgC],
+     [resolver, rutaC], [rutaC, msgC, 0], [rutaC, aVentanilla, 1], [rutaC, academico, 2], [academico, novedades], [novedades, responder], [responder, msgC], [responder, contexto],
      [msgC, enviarC], [enviarC, logC], [logC, resultadoC]]));
 }
 

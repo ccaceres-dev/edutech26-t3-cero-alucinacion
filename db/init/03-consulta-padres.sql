@@ -48,3 +48,11 @@ CREATE TABLE IF NOT EXISTS consultas_log (
   creado        TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS consultas_log_chat_creado ON consultas_log (chat_id, creado);
+
+-- Memoria corta de la conversación (para repreguntas como "¿por qué?"); se usa por 20 minutos
+CREATE TABLE IF NOT EXISTS consulta_contexto (
+  chat_id     BIGINT PRIMARY KEY,
+  pregunta    TEXT,
+  respuesta   TEXT,
+  actualizado TIMESTAMPTZ NOT NULL DEFAULT now()
+);
