@@ -1,0 +1,511 @@
+{
+  "name": "04 · Paneles: secretaría (fichas de familias) y DECE",
+  "nodes": [
+    {
+      "id": "n16",
+      "name": "GET /webhook/panel/secretaria",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "panel/secretaria",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "eight-pulse-panel-secretaria"
+    },
+    {
+      "id": "n17",
+      "name": "Solicitudes y avisos",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n  (SELECT count(*) FROM avisos) AS faltas_notificadas,\n  (SELECT count(DISTINCT moodle_userid) FROM avisos) AS familias_notificadas,\n  COALESCE((SELECT json_agg(f ORDER BY f.usuario) FROM (\n      SELECT r.usuario, min(r.nombre) AS nombre, min(r.codigo) AS codigo, min(r.telefono) AS telefono,\n             string_agg(r.alumno, ', ' ORDER BY r.alumno) AS hijos, json_agg(r.moodle_userid) AS ids,\n             EXISTS (SELECT 1 FROM telegram_vinculos v WHERE v.usuario = r.usuario AND v.rol = 'representante') AS vinculado\n      FROM representantes r GROUP BY r.usuario) f), '[]'::json) AS familias,\n  COALESCE((SELECT json_agg(x ORDER BY x.creado DESC) FROM (\nSELECT id, creado, 'SOL-' || lpad(id::text, 4, '0') AS codigo, alumno, rep_nombre, motivo, estado, decidido_por, moodle_ok,\n       tiene_certificado, jsonb_array_length(COALESCE(sesiones, '[]')) AS n_faltas,\n       to_char(fecha_inicio, 'DD/MM') || CASE WHEN fecha_fin <> fecha_inicio THEN '–' || to_char(fecha_fin, 'DD/MM') ELSE '' END AS fechas,\n       to_char(creado AT TIME ZONE 'America/Guayaquil', 'DD/MM HH24:MI') AS recibida,\n       to_char(fecha_decision AT TIME ZONE 'America/Guayaquil', 'DD/MM HH24:MI') AS decidida,\n       round(extract(epoch FROM (fecha_decision - creado)) / 60)::int AS minutos\nFROM solicitudes ORDER BY creado DESC LIMIT 100) x), '[]'::json) AS solicitudes",
+        "options": {}
+      },
+      "position": [
+        240,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "n18",
+      "name": "Moodle: estudiantes del curso (conector 01)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "http://localhost:5678/webhook/asistencia?curso=9A-2026",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "position": [
+        480,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n19",
+      "name": "HTML panel secretaría",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const CSS = \"\\n<meta name=\\\"viewport\\\" content=\\\"width=device-width,initial-scale=1\\\">\\n<style>\\n  :root{color-scheme:light;--bg:#f4f1ea;--card:#fff;--ink:#1f2a37;--mut:#5f6b7a;--line:#e3ddd0;--azul:#1e3a5f;--azul2:#2c5282;--oro:#d4a017;\\n        --rojo:#c0392b;--naranja:#d9730d;--amarillo:#b7950b;--ok:#2e7d4f}\\n  *{box-sizing:border-box}body{margin:0;font:15px/1.55 \\\"Nunito\\\",\\\"Segoe UI\\\",system-ui,sans-serif;background:var(--bg);color:var(--ink)}\\n  .top{background:linear-gradient(135deg,var(--azul),var(--azul2));color:#fff;border-bottom:4px solid var(--oro)}\\n  .top .in{max-width:1040px;margin:0 auto;padding:18px 20px;display:flex;align-items:center;gap:16px}\\n  .escudo{width:52px;height:52px;flex:none;border-radius:12px;background:#fff;display:grid;place-items:center;font-size:28px;box-shadow:0 2px 6px rgba(0,0,0,.2)}\\n  .top .inst{font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.85}\\n  .top h1{color:#fff;font-size:24px;margin:2px 0 0;font-weight:800}\\n  .top .curso{margin-left:auto;text-align:right;font-size:13px;opacity:.9}\\n  .top .curso b{display:block;font-size:15px;color:var(--oro)}\\n  main{max-width:1040px;margin:0 auto;padding:22px 20px 60px}\\n  .sub{color:var(--mut);margin:0 0 22px;padding:12px 16px;background:#fffaf0;border:1px solid #f0e2bd;border-left:4px solid var(--oro);border-radius:10px}\\n  .grid{display:grid;gap:14px}\\n  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;box-shadow:0 1px 3px rgba(31,42,55,.06)}\\n  .chip{display:inline-block;font-size:11px;font-weight:800;letter-spacing:.04em;padding:3px 10px;border-radius:99px;color:#fff}\\n  .rojo{background:var(--rojo)}.naranja{background:var(--naranja)}.amarillo{background:var(--amarillo)}\\n  .row{display:flex;justify-content:space-between;gap:12px;align-items:baseline;flex-wrap:wrap}\\n  .name{font-weight:800;font-size:17px;color:var(--azul)}.mut{color:var(--mut);font-size:13px}\\n  .q{margin-top:10px;padding:10px 14px;border-left:4px solid var(--oro);background:#fffaf0;border-radius:0 8px 8px 0;color:var(--ink)}\\n  .bars{display:flex;gap:4px;align-items:flex-end;height:40px;margin-top:8px}\\n  .bars span{width:16px;border-radius:4px 4px 0 0;background:var(--azul2);opacity:.75}\\n  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin-bottom:16px}\\n  .kpi{border-top:4px solid var(--azul2)}.kpi b{display:block;font-size:32px;font-weight:800;color:var(--azul);line-height:1.2;margin-top:4px}\\n  .kpi:nth-child(1){border-top-color:var(--oro)}.kpi:nth-child(2){border-top-color:var(--amarillo)}\\n  .kpi:nth-child(3){border-top-color:var(--ok)}.kpi:nth-child(4){border-top-color:var(--rojo)}.kpi:nth-child(5){border-top-color:var(--azul2)}\\n  .empty{color:var(--mut);text-align:center;padding:40px}\\n  table{width:100%;border-collapse:collapse}\\n  th{text-align:left;padding:10px 8px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--azul);background:#eef2f7;border-bottom:2px solid #d5deea}\\n  td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}\\n  tr:hover td{background:#faf8f3}\\n  h2.sec{font-size:15px;color:var(--azul);margin:26px 0 10px;text-transform:uppercase;letter-spacing:.06em}\\n</style>\";\nconst FAMILIA_CSS = \"\\n.btn{display:inline-block;border:1px solid #cfd8e3;background:#fff;color:var(--azul);border-radius:8px;padding:5px 12px;font-size:13px;font-weight:700;cursor:pointer}\\n.btn:hover{background:#eef2f7}\\n.btn.pri{background:var(--azul);border-color:var(--azul);color:#fff;font-weight:800;padding:10px 20px;font-size:14px}\\n.btn.pri:hover{background:var(--azul2)}\\n.ficha{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:8px}.ficha label.f{display:block;font-size:13px;font-weight:700;color:var(--azul);margin-bottom:4px}\\n.ficha input[type=text],.ficha input[type=tel],.ficha input[type=search]{width:100%;padding:10px 12px;border:1px solid #cfd8e3;border-radius:8px;background:#fbfcfe;color:var(--ink);font:inherit}\\n.ficha input:focus{outline:2px solid var(--oro);border-color:var(--oro)}\\n#listaAlumnos{grid-column:1/-1;max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:10px;background:#fcfbf8;display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:4px}\\n#listaAlumnos label{display:flex;gap:8px;align-items:center;font-size:14px;cursor:pointer;padding:4px 8px;border-radius:6px}\\n#listaAlumnos label:hover{background:#eef2f7}#listaAlumnos input{accent-color:var(--azul)}\\n.link{font-family:ui-monospace,monospace;font-size:12px;word-break:break-all;color:var(--azul2)}\\n\";\nconst FAMILIA_JS = \"\\nfunction enviarFicha(body) {\\n  return fetch('/webhook/panel/secretaria/familia', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })\\n    .then(function (r) { return r.json(); })\\n    .then(function (j) { if (!j.ok) { alert(j.error || 'No se pudo guardar'); return; } location.hash = 'familias'; location.reload(); })\\n    .catch(function (e) { alert('Error: ' + e.message); });\\n}\\nfunction nuevaFicha() {\\n  var f = document.getElementById('ficha');\\n  f.reset(); f.usuario.value = '';\\n  document.getElementById('fichaTitulo').textContent = 'Nueva ficha de representante';\\n  filtrar('');\\n}\\nfunction editarFicha(btn) {\\n  var f = document.getElementById('ficha');\\n  var ids = JSON.parse(btn.getAttribute('data-ids'));\\n  f.usuario.value = btn.getAttribute('data-u');\\n  f.nombre.value = btn.getAttribute('data-nombre');\\n  f.telefono.value = btn.getAttribute('data-tel') || '';\\n  f.querySelectorAll('input[name=alumno]').forEach(function (c) { c.checked = ids.indexOf(Number(c.value)) >= 0; });\\n  document.getElementById('fichaTitulo').textContent = 'Editar ficha · ' + f.usuario.value + ' (el enlace se mantiene)';\\n  f.scrollIntoView({ behavior: 'smooth' });\\n}\\nfunction regenerar(u) {\\n  if (confirm('¿Generar un enlace nuevo para ' + u + '? El enlace anterior dejará de funcionar para registrarse.')) enviarFicha({ accion: 'regenerar', usuario: u });\\n}\\nfunction copiar(btn) {\\n  navigator.clipboard.writeText(btn.getAttribute('data-url')).then(function () { btn.textContent = '✔ Copiado'; setTimeout(function () { btn.textContent = 'Copiar'; }, 1500); });\\n}\\nfunction filtrar(t) {\\n  t = t.toLowerCase();\\n  document.querySelectorAll('#listaAlumnos label').forEach(function (l) { l.style.display = l.textContent.toLowerCase().indexOf(t) >= 0 ? '' : 'none'; });\\n}\\ndocument.getElementById('ficha').addEventListener('submit', function (e) {\\n  e.preventDefault();\\n  var f = e.target;\\n  var alumnos = Array.prototype.map.call(f.querySelectorAll('input[name=alumno]:checked'), function (c) { return { id: Number(c.value), nombre: c.getAttribute('data-nombre') }; });\\n  if (!f.nombre.value.trim()) { alert('Escribe el nombre del representante'); return; }\\n  if (!alumnos.length) { alert('Selecciona al menos un estudiante'); return; }\\n  enviarFicha({ accion: 'guardar', usuario: f.usuario.value, nombre: f.nombre.value.trim(), telefono: f.telefono.value.trim(), alumnos: alumnos });\\n});\\n\";\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst d = $('Solicitudes y avisos').first().json;\nconst alumnosMoodle = ($json.alumnos || []).map(a => ({ id: a.alumno, nombre: a.nombre || ('Alumno ' + a.alumno) }))\n  .sort((a, b) => a.nombre.localeCompare(b.nombre));\nconst rows = d.solicitudes || [];\nconst color = { pendiente: 'amarillo', aprobada: 'ok', rechazada: 'rojo' };\nconst n = e => rows.filter(r => r.estado === e).length;\nconst tiempos = rows.filter(r => r.minutos != null).map(r => r.minutos);\nconst prom = tiempos.length ? Math.round(tiempos.reduce((a, b) => a + b, 0) / tiempos.length) : null;\nconst filas = rows.map(r => '<tr><td><b>' + r.codigo + '</b><div class=\"mut\">' + esc(r.recibida) + '</div></td>' +\n  '<td>' + esc(r.alumno) + '<div class=\"mut\">' + esc(r.rep_nombre) + '</div></td>' +\n  '<td>' + esc(r.fechas) + '<div class=\"mut\">' + r.n_faltas + ' falta(s)</div></td>' +\n  '<td>' + esc(r.motivo) + (r.tiene_certificado ? ' 📎' : '') + '</td>' +\n  '<td><span class=\"chip ' + color[r.estado] + '\">' + r.estado.toUpperCase() + '</span>' +\n  (r.decidido_por ? '<div class=\"mut\">' + esc(r.decidido_por) + (r.minutos != null ? ' · ' + r.minutos + ' min' : '') + '</div>' : '') + '</td>' +\n  '<td>' + (r.estado === 'aprobada' ? (r.moodle_ok ? '✅ Justificada' : '⚠️ Revisar') : '–') + '</td></tr>').join('');\n\n// Ficha de representante: nombre, teléfono y estudiantes (lista de Moodle)\nconst ficha = '<div class=\"card\" style=\"margin-top:14px\" id=\"familias\">' +\n  '<div class=\"row\"><span class=\"name\" id=\"fichaTitulo\">Nueva ficha de representante</span>' +\n  '<button class=\"btn\" type=\"button\" onclick=\"nuevaFicha()\">＋ Nueva</button></div>' +\n  '<p class=\"mut\">Al guardar se genera su <b>enlace personal</b>. Si editas una ficha para agregar otro estudiante, el enlace se mantiene.</p>' +\n  '<form id=\"ficha\" class=\"ficha\"><input type=\"hidden\" name=\"usuario\">' +\n  '<div><label class=\"f\">Nombre del representante</label><input type=\"text\" name=\"nombre\" placeholder=\"Ej. Lucía Ruiz\" autocomplete=\"off\"></div>' +\n  '<div><label class=\"f\">Teléfono (opcional)</label><input type=\"tel\" name=\"telefono\" placeholder=\"Ej. 0991234567\"></div>' +\n  '<div style=\"grid-column:1/-1\"><label class=\"f\">Estudiante(s) · lista de Moodle (' + alumnosMoodle.length + ')</label>' +\n  '<input type=\"search\" placeholder=\"Buscar estudiante…\" oninput=\"filtrar(this.value)\"></div>' +\n  '<div id=\"listaAlumnos\">' + alumnosMoodle.map(a => '<label><input type=\"checkbox\" name=\"alumno\" value=\"' + a.id + '\" data-nombre=\"' + esc(a.nombre) + '\"> ' + esc(a.nombre) + '</label>').join('') + '</div>' +\n  '<div style=\"grid-column:1/-1\"><button class=\"btn pri\" type=\"submit\">Guardar y generar enlace</button></div>' +\n  '</form></div>';\n\n// Registro de familias: enlace personal de cada representante (se entrega en la matrícula)\nconst bot = $env.TELEGRAM_BOT_USERNAME || 'ventanilla_unica_bot';\nconst fams = d.familias || [];\nconst nVinc = fams.filter(f => f.vinculado).length;\nconst registro = '<div class=\"card\" style=\"margin-top:14px\"><div class=\"row\"><span class=\"name\">Registro de familias en Telegram</span>' +\n  '<span class=\"mut\">' + nVinc + ' de ' + fams.length + ' registradas</span></div>' +\n  '<p class=\"mut\">Cada familia recibe su enlace personal (o QR) en la matrícula. Un toque en <b>Iniciar</b> y queda vinculada a su(s) hijo(s): desde ahí recibe los avisos de faltas automáticamente.</p>' +\n  '<table><tr><th>Representante</th><th>Estudiante(s)</th><th>Enlace personal</th><th>Estado</th><th></th></tr>' +\n  fams.map(f => { const url = 'https://t.me/' + bot + '?start=' + f.codigo;\n    return '<tr><td>' + esc(f.nombre) + '<div class=\"mut\">' + esc(f.usuario) + (f.telefono ? ' · ' + esc(f.telefono) : '') + '</div></td><td>' + esc(f.hijos) + '</td>' +\n      '<td><a class=\"link\" href=\"' + url + '\" target=\"_blank\">' + esc(url) + '</a><div style=\"margin-top:4px\">' +\n      '<button class=\"btn\" type=\"button\" data-url=\"' + url + '\" onclick=\"copiar(this)\">Copiar</button> ' +\n      '<button class=\"btn\" type=\"button\" onclick=\"regenerar(\\'' + esc(f.usuario) + '\\')\">↻ Nuevo enlace</button></div></td>' +\n      '<td>' + (f.vinculado ? '✅ Registrada' : '⏳ Pendiente') + '</td>' +\n      '<td><button class=\"btn\" type=\"button\" data-u=\"' + esc(f.usuario) + '\" data-nombre=\"' + esc(f.nombre) + '\" data-tel=\"' + esc(f.telefono || '') +\n      '\" data-ids=\"' + esc(JSON.stringify(f.ids || [])) + '\" onclick=\"editarFicha(this)\">✎ Editar / agregar estudiante</button></td></tr>'; }).join('') + '</table></div>';\n\nconst html = '<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\"><title>Ventanilla Única · Secretaría</title>' + CSS +\n  '<style>.ok{background:var(--ok)}' + FAMILIA_CSS + '</style></head><body>' + \"<header class=\\\"top\\\"><div class=\\\"in\\\"><div class=\\\"escudo\\\">🏫</div><div><div class=\\\"inst\\\">Unidad Educativa · demo (ficticia)</div><h1>Ventanilla Única · Secretaría</h1></div><div class=\\\"curso\\\">Curso<b>9.º EGB \\\"A\\\" · 2026</b></div></div></header>\" + '<main>' +\n  '<p class=\"sub\">📋 Moodle registra la falta → el sistema avisa a la familia → la IA prepara la justificación → la tutora aprueba → Moodle se actualiza solo.</p>' +\n  '<div class=\"kpis\">' +\n  '<div class=\"card kpi\"><span class=\"mut\">🔔 Faltas notificadas a familias</span><b>' + (d.faltas_notificadas ?? 0) + '</b><span class=\"mut\">' + (d.familias_notificadas ?? 0) + ' familia(s)</span></div>' +\n  '<div class=\"card kpi\"><span class=\"mut\">⏳ Pendientes</span><b>' + n('pendiente') + '</b></div>' +\n  '<div class=\"card kpi\"><span class=\"mut\">✅ Aprobadas</span><b>' + n('aprobada') + '</b></div>' +\n  '<div class=\"card kpi\"><span class=\"mut\">❌ Rechazadas</span><b>' + n('rechazada') + '</b></div>' +\n  '<div class=\"card kpi\"><span class=\"mut\">⏱️ Tiempo medio de aprobación</span><b>' + (prom == null ? '–' : prom + ' min') + '</b></div>' +\n  '</div><h2 class=\"sec\">📝 Solicitudes de justificación</h2><div class=\"card\"><table><tr><th>Solicitud</th><th>Alumno / representante</th><th>Faltas</th><th>Motivo</th><th>Estado</th><th>Moodle</th></tr>' +\n  (filas || '<tr><td colspan=\"6\" class=\"mut\">Aún no hay solicitudes.</td></tr>') + '</table></div>' +\n  ficha + registro + '<script>' + FAMILIA_JS + '</script></main></body></html>';\nreturn [{ json: { html } }];"
+      },
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "id": "n20",
+      "name": "Responder HTML secretaría",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.html }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        }
+      },
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "id": "n21",
+      "name": "POST /webhook/panel/secretaria/familia",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "panel/secretaria/familia",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "position": [
+        0,
+        180
+      ],
+      "webhookId": "eight-pulse-panel-secretaria-familia"
+    },
+    {
+      "id": "n22",
+      "name": "Validar ficha",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const b = $json.body || {};\nconst usuario = String(b.usuario || '').trim().toLowerCase();\nif (usuario && !/^rep[0-9]+$/.test(usuario)) return [{ json: { ok: false, error: 'Usuario no válido' } }];\nif (b.accion === 'regenerar') {\n  if (!usuario) return [{ json: { ok: false, error: 'Falta el usuario' } }];\n  return [{ json: { ok: true, accion: 'regenerar', usuario } }];\n}\nconst nombre = String(b.nombre || '').trim().slice(0, 120);\nconst telefono = String(b.telefono || '').replace(/[^0-9+]/g, '').slice(0, 20);\nconst alumnos = (Array.isArray(b.alumnos) ? b.alumnos : [])\n  .map(a => ({ id: Number(a.id), nombre: String(a.nombre || '').slice(0, 120) })).filter(a => a.id > 0);\nif (!nombre) return [{ json: { ok: false, error: 'Falta el nombre del representante' } }];\nif (!alumnos.length) return [{ json: { ok: false, error: 'Selecciona al menos un estudiante' } }];\nreturn [{ json: { ok: true, accion: 'guardar', usuario, nombre, telefono, alumnos } }];"
+      },
+      "position": [
+        240,
+        180
+      ]
+    },
+    {
+      "id": "n23",
+      "name": "¿Ficha válida?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        480,
+        180
+      ]
+    },
+    {
+      "id": "n24",
+      "name": "¿Nuevo enlace?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.accion === 'regenerar' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        720,
+        180
+      ]
+    },
+    {
+      "id": "n25",
+      "name": "Generar enlace nuevo",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH n AS MATERIALIZED (SELECT 'f' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 9) AS codigo)\nUPDATE representantes r SET codigo = n.codigo      -- un solo código para toda la familia (no uno por fila)\nFROM n\nWHERE r.usuario = $1\nRETURNING r.usuario, r.codigo",
+        "options": {
+          "queryReplacement": "={{ [$json.usuario] }}"
+        }
+      },
+      "position": [
+        960,
+        180
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      }
+    },
+    {
+      "id": "n26",
+      "name": "Guardar ficha",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH datos AS (\n  SELECT COALESCE(NULLIF($1, ''), 'rep' || lpad((COALESCE((SELECT max(substring(usuario FROM 4)::int) FROM representantes\n         WHERE usuario ~ '^rep[0-9]+$'), 0) + 1)::text, 2, '0')) AS usuario\n), cod AS MATERIALIZED (\n  SELECT COALESCE((SELECT min(r.codigo) FROM representantes r, datos d WHERE r.usuario = d.usuario),\n                  'f' || substr(replace(gen_random_uuid()::text, '-', ''), 1, 9)) AS codigo\n), sel AS (\n  SELECT a.id, a.nombre FROM json_to_recordset($4::json) AS a(id int, nombre text)\n), quitar AS (   -- al editar: los estudiantes desmarcados dejan de estar asociados\n  DELETE FROM representantes r USING datos d WHERE r.usuario = d.usuario AND r.moodle_userid NOT IN (SELECT id FROM sel)\n)\nINSERT INTO representantes (usuario, nombre, telefono, moodle_userid, alumno, codigo)\nSELECT d.usuario, $2, NULLIF($3, ''), s.id, s.nombre, c.codigo FROM datos d, cod c, sel s\nON CONFLICT (usuario, moodle_userid) DO UPDATE SET nombre = EXCLUDED.nombre, telefono = EXCLUDED.telefono, alumno = EXCLUDED.alumno\nRETURNING usuario, codigo",
+        "options": {
+          "queryReplacement": "={{ [$json.usuario, $json.nombre, $json.telefono, JSON.stringify($json.alumnos)] }}"
+        }
+      },
+      "position": [
+        960,
+        360
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      }
+    },
+    {
+      "id": "n27",
+      "name": "Responder ficha",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, usuario: $json.usuario, codigo: $json.codigo }) }}",
+        "options": {}
+      },
+      "position": [
+        1200,
+        0
+      ]
+    },
+    {
+      "id": "n28",
+      "name": "Responder error de ficha",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: $json.error }) }}",
+        "options": {}
+      },
+      "position": [
+        720,
+        360
+      ]
+    },
+    {
+      "id": "n12",
+      "name": "GET /webhook/panel/dece",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "panel/dece",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "position": [
+        0,
+        360
+      ],
+      "webhookId": "eight-pulse-panel-dece"
+    },
+    {
+      "id": "n13",
+      "name": "Alertas recientes",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT a.id, a.moodle_userid, a.nombre, a.nivel, a.motivo, a.pregunta, a.estado,\n       to_char(a.creado AT TIME ZONE 'America/Guayaquil', 'DD/MM HH24:MI') AS cuando,\n       COALESCE((SELECT json_agg(json_build_object('estado', s.estado, 'motivo', s.motivo,\n                 'fechas', to_char(s.fecha_inicio, 'DD/MM') || CASE WHEN s.fecha_fin <> s.fecha_inicio THEN '–' || to_char(s.fecha_fin, 'DD/MM') ELSE '' END))\n          FROM solicitudes s WHERE s.moodle_userid = a.moodle_userid AND s.creado > now() - interval '14 days'), '[]') AS justificaciones\nFROM alertas a\nWHERE a.creado > now() - interval '7 days'\nORDER BY CASE a.nivel WHEN 'rojo' THEN 0 WHEN 'naranja' THEN 1 ELSE 2 END, a.creado DESC",
+        "options": {}
+      },
+      "position": [
+        240,
+        360
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "n14",
+      "name": "HTML panel DECE",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const CSS = \"\\n<meta name=\\\"viewport\\\" content=\\\"width=device-width,initial-scale=1\\\">\\n<style>\\n  :root{color-scheme:light;--bg:#f4f1ea;--card:#fff;--ink:#1f2a37;--mut:#5f6b7a;--line:#e3ddd0;--azul:#1e3a5f;--azul2:#2c5282;--oro:#d4a017;\\n        --rojo:#c0392b;--naranja:#d9730d;--amarillo:#b7950b;--ok:#2e7d4f}\\n  *{box-sizing:border-box}body{margin:0;font:15px/1.55 \\\"Nunito\\\",\\\"Segoe UI\\\",system-ui,sans-serif;background:var(--bg);color:var(--ink)}\\n  .top{background:linear-gradient(135deg,var(--azul),var(--azul2));color:#fff;border-bottom:4px solid var(--oro)}\\n  .top .in{max-width:1040px;margin:0 auto;padding:18px 20px;display:flex;align-items:center;gap:16px}\\n  .escudo{width:52px;height:52px;flex:none;border-radius:12px;background:#fff;display:grid;place-items:center;font-size:28px;box-shadow:0 2px 6px rgba(0,0,0,.2)}\\n  .top .inst{font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.85}\\n  .top h1{color:#fff;font-size:24px;margin:2px 0 0;font-weight:800}\\n  .top .curso{margin-left:auto;text-align:right;font-size:13px;opacity:.9}\\n  .top .curso b{display:block;font-size:15px;color:var(--oro)}\\n  main{max-width:1040px;margin:0 auto;padding:22px 20px 60px}\\n  .sub{color:var(--mut);margin:0 0 22px;padding:12px 16px;background:#fffaf0;border:1px solid #f0e2bd;border-left:4px solid var(--oro);border-radius:10px}\\n  .grid{display:grid;gap:14px}\\n  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px;box-shadow:0 1px 3px rgba(31,42,55,.06)}\\n  .chip{display:inline-block;font-size:11px;font-weight:800;letter-spacing:.04em;padding:3px 10px;border-radius:99px;color:#fff}\\n  .rojo{background:var(--rojo)}.naranja{background:var(--naranja)}.amarillo{background:var(--amarillo)}\\n  .row{display:flex;justify-content:space-between;gap:12px;align-items:baseline;flex-wrap:wrap}\\n  .name{font-weight:800;font-size:17px;color:var(--azul)}.mut{color:var(--mut);font-size:13px}\\n  .q{margin-top:10px;padding:10px 14px;border-left:4px solid var(--oro);background:#fffaf0;border-radius:0 8px 8px 0;color:var(--ink)}\\n  .bars{display:flex;gap:4px;align-items:flex-end;height:40px;margin-top:8px}\\n  .bars span{width:16px;border-radius:4px 4px 0 0;background:var(--azul2);opacity:.75}\\n  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin-bottom:16px}\\n  .kpi{border-top:4px solid var(--azul2)}.kpi b{display:block;font-size:32px;font-weight:800;color:var(--azul);line-height:1.2;margin-top:4px}\\n  .kpi:nth-child(1){border-top-color:var(--oro)}.kpi:nth-child(2){border-top-color:var(--amarillo)}\\n  .kpi:nth-child(3){border-top-color:var(--ok)}.kpi:nth-child(4){border-top-color:var(--rojo)}.kpi:nth-child(5){border-top-color:var(--azul2)}\\n  .empty{color:var(--mut);text-align:center;padding:40px}\\n  table{width:100%;border-collapse:collapse}\\n  th{text-align:left;padding:10px 8px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--azul);background:#eef2f7;border-bottom:2px solid #d5deea}\\n  td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}\\n  tr:hover td{background:#faf8f3}\\n  h2.sec{font-size:15px;color:var(--azul);margin:26px 0 10px;text-transform:uppercase;letter-spacing:.06em}\\n</style>\";\nconst esc = s => String(s ?? '').replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst rows = $input.all().map(i => i.json).filter(r => r.id);\nconst tarjetas = rows.map(r => `\n  <div class=\"card\">\n    <div class=\"row\"><span class=\"name\">${esc(r.nombre)}</span><span class=\"chip ${r.nivel}\">${r.nivel.toUpperCase()}</span></div>\n    <div class=\"mut\">${esc(r.cuando)} · estado: ${esc(r.estado)}</div>\n    <p>${esc(r.motivo)}</p>\n    ${(r.justificaciones || []).map(j => '<div class=\"mut\">📝 Justificación de la familia (' + esc(j.estado) + '): ' + esc(j.motivo) + ' · ' + esc(j.fechas) + '</div>').join('')}\n    <div class=\"q\">💬 ${esc(r.pregunta)}</div>\n  </div>`).join('');\nconst html = '<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\"><title>Ventanilla Única · DECE</title>' + CSS + '</head><body>' + \"<header class=\\\"top\\\"><div class=\\\"in\\\"><div class=\\\"escudo\\\">🧭</div><div><div class=\\\"inst\\\">Unidad Educativa · demo (ficticia)</div><h1>DECE · Alertas por faltas</h1></div><div class=\\\"curso\\\">Curso<b>9.º EGB \\\"A\\\" · 2026</b></div></div></header>\" + '<main>' +\n  '<p class=\"sub\">Alertas por faltas de los últimos 7 días: límite superado o faltas reiteradas sin justificar. Tú decides qué hacer.</p>' +\n  '<div class=\"grid\">' + (tarjetas || '<div class=\"card empty\">Sin alertas. 🌱</div>') + '</div></main></body></html>';\nreturn [{ json: { html } }];"
+      },
+      "position": [
+        480,
+        360
+      ]
+    },
+    {
+      "id": "n15",
+      "name": "Responder HTML DECE",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.html }}",
+        "options": {
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=utf-8"
+              }
+            ]
+          }
+        }
+      },
+      "position": [
+        720,
+        540
+      ]
+    }
+  ],
+  "connections": {
+    "GET /webhook/panel/secretaria": {
+      "main": [
+        [
+          {
+            "node": "Solicitudes y avisos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Solicitudes y avisos": {
+      "main": [
+        [
+          {
+            "node": "Moodle: estudiantes del curso (conector 01)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Moodle: estudiantes del curso (conector 01)": {
+      "main": [
+        [
+          {
+            "node": "HTML panel secretaría",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTML panel secretaría": {
+      "main": [
+        [
+          {
+            "node": "Responder HTML secretaría",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST /webhook/panel/secretaria/familia": {
+      "main": [
+        [
+          {
+            "node": "Validar ficha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar ficha": {
+      "main": [
+        [
+          {
+            "node": "¿Ficha válida?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Ficha válida?": {
+      "main": [
+        [
+          {
+            "node": "¿Nuevo enlace?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder error de ficha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Nuevo enlace?": {
+      "main": [
+        [
+          {
+            "node": "Generar enlace nuevo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Guardar ficha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generar enlace nuevo": {
+      "main": [
+        [
+          {
+            "node": "Responder ficha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar ficha": {
+      "main": [
+        [
+          {
+            "node": "Responder ficha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GET /webhook/panel/dece": {
+      "main": [
+        [
+          {
+            "node": "Alertas recientes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alertas recientes": {
+      "main": [
+        [
+          {
+            "node": "HTML panel DECE",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTML panel DECE": {
+      "main": [
+        [
+          {
+            "node": "Responder HTML DECE",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "id": "pulse04wf0000000"
+}

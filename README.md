@@ -34,6 +34,28 @@
 2. Una tutora aprueba más rápido con un botón en el celular que revisando papeles.
 3. La IA extrae fecha, estudiante y motivo de un certificado con suficiente precisión para que una persona solo confirme.
 
+## 💰 Impacto (estimación)
+
+> **Estimación, no medición.** Supuestos explícitos para que el jurado pueda cambiarlos; se validan con la encuesta de [`docs/evidencia.md`](docs/evidencia.md).
+
+**Supuestos (colegio de ~600 estudiantes):**
+
+| Supuesto | Valor |
+|---|---|
+| Faltas por estudiante al mes | ~1 → **~600 faltas/mes** |
+| Faltas que la familia justifica | 50 % → **~300 justificaciones/mes** |
+| Tiempo hoy por justificación (secretaría recibe + tutora revisa + alguien la digita en el sistema) | **~10 min** |
+| Tiempo con la Ventanilla (la tutora revisa los datos ya preparados y pulsa Aprobar) | **~1 min** |
+| Tiempo hoy para avisar a la familia de una falta (llamada o mensaje manual) | **~3 min** |
+
+**Cálculo:**
+
+- Justificaciones: 300 × (10 − 1) min = **2 700 min ≈ 45 horas/mes** de personal administrativo y docente.
+- Avisos de falta: 600 × 3 min = **1 800 min ≈ 30 horas/mes** que hoy se hacen a mano (o no se hacen).
+- **Total ≈ 75 horas/mes** liberadas (≈ media jornada laboral diaria), sin digitar nada dos veces.
+- Para la familia: no va al colegio ni pierde horas de trabajo por un papel; el aviso le llega el mismo día.
+- Medido en la demo: de la falta marcada en Moodle al aviso en Telegram, **menos de 1 minuto**; de la solicitud a la aprobación de la tutora, **1–4 minutos**.
+
 ## 👥 Usuarios
 
 | Usuario | Qué hace |
@@ -190,7 +212,7 @@ Checklist del día: [`PENDIENTES.md`](PENDIENTES.md).
 │   └── moodle/bootstrap.php ← servicio web eight_pulse (mínimo privilegio)
 ├── db/init/                 ← tablas propias (representantes, solicitudes, avisos, alertas, Telegram)
 ├── docs/                    ← arquitectura, guion de la demo, evidencia
-├── n8n/                     ← versión 1 (Google Sheets + OpenAI), reemplazada por workflows/07 y 08
+├── n8n/                     ← flujos de n8n exportados (copia de workflows/); n8n/v1/ = versión 1 (Google Sheets)
 └── data/                    ← declaración de datos sintéticos y certificados ficticios para la demo
 ```
 

@@ -1,0 +1,339 @@
+{
+  "name": "05 · Detector de faltas → aviso a la familia + DECE",
+  "nodes": [
+    {
+      "id": "n92",
+      "name": "Cada minuto (Moodle)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "n93",
+      "name": "POST /webhook/barrido",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "barrido",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "position": [
+        0,
+        180
+      ],
+      "webhookId": "eight-pulse-barrido"
+    },
+    {
+      "id": "n94",
+      "name": "Moodle: faltas del curso (conector 01)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "http://localhost:5678/webhook/asistencia?curso=9A-2026",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "id": "n95",
+      "name": "Representantes con Telegram",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT r.moodle_userid, r.nombre AS rep_nombre, v.chat_id\nFROM representantes r JOIN telegram_vinculos v ON v.usuario = r.usuario AND v.rol = 'representante'",
+        "options": {}
+      },
+      "position": [
+        480,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "n96",
+      "name": "Faltas ya notificadas",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT moodle_userid, sessionid FROM avisos",
+        "options": {}
+      },
+      "position": [
+        720,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      },
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "id": "n97",
+      "name": "Avisos nuevos a familias",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const alumnos = $('Moodle: faltas del curso (conector 01)').first().json.alumnos || [];\nconst reps = $('Representantes con Telegram').all().map(i => i.json).filter(r => r.chat_id);\nconst ya = new Set($('Faltas ya notificadas').all().map(i => i.json).filter(x => x.sessionid).map(x => x.moodle_userid + ':' + x.sessionid));\nconst DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];\nconst fmt = f => { const d = new Date(f + 'T12:00:00Z'); return DIAS[d.getUTCDay()] + ' ' + d.getUTCDate() + '/' + (d.getUTCMonth() + 1); };\nconst out = [];\nfor (const a of alumnos) {\n  const pend = a.faltasDetalle || [];\n  const nuevas = pend.filter(f => !ya.has(a.alumno + ':' + f.sessionid));\n  if (!nuevas.length) continue;\n  for (const r of reps.filter(r => Number(r.moodle_userid) === a.alumno)) {\n    out.push({ json: { moodle_userid: a.alumno, chat_id: r.chat_id, faltas: nuevas.map(f => ({ sessionid: f.sessionid, fecha: f.fecha })),\n      metodo: 'sendMessage', payload: { chat_id: r.chat_id, text:\n        '📋 Hola, ' + String(r.rep_nombre).split(' ')[0] + '. Le escribe la Ventanilla Única de Eight Academy.\\n\\n' +\n        'En el sistema del colegio, ' + a.nombre + ' tiene ' + (pend.length === 1 ? 'una falta sin justificar' : pend.length + ' faltas sin justificar') + ':\\n' +\n        pend.map(f => '• ' + fmt(f.fecha)).join('\\n') +\n        '\\n\\n¿Nos cuenta el motivo? Responda a este mensaje (por ejemplo: \"tuvo gripe\") y, si tiene, envíe la foto del certificado. ' +\n        'La tutora lo revisará y quedará registrado en el sistema.' } } });\n  }\n}\nreturn out;"
+      },
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "id": "n98",
+      "name": "Telegram: avisar a la familia",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/' + $json.metodo }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "position": [
+        1200,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n99",
+      "name": "¿Se envió?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const src = $('Avisos nuevos a familias').all();\nreturn $input.all().map((it, i) => ({ json: { ok: !!it.json.ok, moodle_userid: src[i].json.moodle_userid,\n  chat_id: src[i].json.chat_id, faltas: src[i].json.faltas } })).filter(x => x.json.ok);"
+      },
+      "position": [
+        1440,
+        0
+      ]
+    },
+    {
+      "id": "n100",
+      "name": "Registrar avisos",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO avisos (moodle_userid, sessionid, fecha, rep_chat_id)\nSELECT $1, f.sessionid, f.fecha::date, $2 FROM json_to_recordset($3::json) AS f(sessionid int, fecha text)\nON CONFLICT DO NOTHING",
+        "options": {
+          "queryReplacement": "={{ [$json.moodle_userid, $json.chat_id, JSON.stringify($json.faltas)] }}"
+        }
+      },
+      "position": [
+        1680,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      }
+    },
+    {
+      "id": "n101",
+      "name": "Alumnos con faltas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "return ($json.alumnos || []).filter(a => (a.faltas || 0) + (a.justificadas || 0) > 0)\n  .map(a => ({ json: { moodle_userid: a.alumno, nombre: a.nombre, curso: '9A-2026' } }));"
+      },
+      "position": [
+        480,
+        180
+      ]
+    },
+    {
+      "id": "n102",
+      "name": "Evaluar riesgo (03)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/riesgo",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "position": [
+        720,
+        180
+      ]
+    },
+    {
+      "id": "n103",
+      "name": "Resumen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const r = $input.all().map(i => i.json);\nlet avisos = [];\ntry { avisos = $('¿Se envió?').all().map(i => i.json); } catch {}\nreturn [{ json: {\n  familias_notificadas: avisos.length,\n  faltas_notificadas: avisos.reduce((n, a) => n + a.faltas.length, 0),\n  alumnos_con_faltas: r.length,\n  alertas_dece: r.filter(x => (x.alertas || []).length).map(x => ({ nombre: x.nombre, niveles: x.alertas.map(a => a.nivel) })),\n} }];"
+      },
+      "position": [
+        960,
+        180
+      ]
+    }
+  ],
+  "connections": {
+    "Cada minuto (Moodle)": {
+      "main": [
+        [
+          {
+            "node": "Moodle: faltas del curso (conector 01)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST /webhook/barrido": {
+      "main": [
+        [
+          {
+            "node": "Moodle: faltas del curso (conector 01)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Moodle: faltas del curso (conector 01)": {
+      "main": [
+        [
+          {
+            "node": "Representantes con Telegram",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Alumnos con faltas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Representantes con Telegram": {
+      "main": [
+        [
+          {
+            "node": "Faltas ya notificadas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Faltas ya notificadas": {
+      "main": [
+        [
+          {
+            "node": "Avisos nuevos a familias",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Avisos nuevos a familias": {
+      "main": [
+        [
+          {
+            "node": "Telegram: avisar a la familia",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram: avisar a la familia": {
+      "main": [
+        [
+          {
+            "node": "¿Se envió?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Se envió?": {
+      "main": [
+        [
+          {
+            "node": "Registrar avisos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alumnos con faltas": {
+      "main": [
+        [
+          {
+            "node": "Evaluar riesgo (03)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluar riesgo (03)": {
+      "main": [
+        [
+          {
+            "node": "Resumen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none"
+  },
+  "id": "pulse05wf0000000"
+}

@@ -8,7 +8,7 @@ Distinguimos dos usos: la **IA dentro del producto** (lo que el usuario final ve
 | Dónde | Modelo | Para qué | Salvaguardas |
 |---|---|---|---|
 | Flujo 08 Ventanilla, nodo "OpenAI: extraer datos" | OpenAI `gpt-4o-mini` (respaldo `gpt-4o`) vía Chat Completions API | Clasificar el mensaje del representante (justificación, certificado, pensión, otro) y extraer estudiante, fechas y motivo del texto **y de la foto del certificado** | Salida JSON con esquema estricto (Structured Outputs: `response_format` `json_schema`, `strict: true`), `temperature: 0`; se valida contra Moodle (¿es su hijo? ¿hay faltas esos días?); si falta un dato, el bot pregunta; **la tutora aprueba o rechaza manualmente** |
-| Flujo 02 Check-in de voz | OpenAI `gpt-4o-mini-transcribe` (transcripción) + `gpt-4o-mini` (análisis del texto) | Transcribir la nota de voz, estimar nivel de inglés (CEFR), dar un consejo, estimar ánimo y detectar frases de riesgo | JSON con esquema; **red de seguridad** de palabras clave que escala aunque la IA no lo marque; la IA **no diagnostica**: alerta a una persona del DECE; el audio no se guarda |
+| Flujo 10 Consultas de la familia, nodo "OpenAI: clasificar consulta" | OpenAI `gpt-4o-mini` (respaldo `gpt-4o`) | Clasificar la pregunta del representante (notas, tareas, asistencia, %, justificaciones, bienestar o justificación) y extraer materia, periodo e hijo | La IA **solo clasifica**: las respuestas son plantillas con datos reales de Moodle; solo se responde sobre los hijos del representante vinculado; si la materia no existe, se dice y se listan las que hay; registro de cada consulta y máximo 20 por hora |
 
 **Principios:**
 - **Humano en el circuito:** la IA nunca aprueba una justificación; solo la prepara.

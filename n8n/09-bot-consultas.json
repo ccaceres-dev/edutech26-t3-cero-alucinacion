@@ -1,0 +1,496 @@
+{
+  "name": "09 · Bot de consultas (Telegram, bot aparte)",
+  "nodes": [
+    {
+      "id": "n104",
+      "name": "Cada 3 segundos",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "seconds",
+              "secondsInterval": 3
+            }
+          ]
+        }
+      },
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "n105",
+      "name": "¿Bot configurado? + offset",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "if (!$env.TELEGRAM_CONSULTAS_TOKEN) return [];          // sin token, no hace nada\nconst s = $getWorkflowStaticData('global');\nreturn [{ json: { offset: s.offset || 0 } }];"
+      },
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "id": "n106",
+      "name": "Telegram: mensajes nuevos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_CONSULTAS_TOKEN + '/getUpdates?timeout=0&offset=' + $json.offset }}",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "id": "n107",
+      "name": "Guardar offset + separar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const res = $json.result || [];\nif (res.length) $getWorkflowStaticData('global').offset = res[res.length - 1].update_id + 1;\nreturn res.map(u => ({ json: u }));"
+      },
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "id": "n108",
+      "name": "Procesar update",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/consultas/telegram",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 5000
+        }
+      },
+      "position": [
+        960,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n109",
+      "name": "POST /webhook/consultas/telegram",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "consultas/telegram",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "position": [
+        0,
+        180
+      ],
+      "webhookId": "eight-pulse-consultas-telegram"
+    },
+    {
+      "id": "n110",
+      "name": "¿Ya procesado?",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH ins AS (INSERT INTO consulta_updates (update_id) VALUES ($1) ON CONFLICT DO NOTHING RETURNING update_id)\nSELECT (SELECT count(*) FROM ins)::int AS nuevo",
+        "options": {
+          "queryReplacement": "={{ [Number($json.body.update_id || 0)] }}"
+        }
+      },
+      "position": [
+        240,
+        180
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      }
+    },
+    {
+      "id": "n111",
+      "name": "Leer mensaje",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "if (!Number($json.nuevo)) return [];        // ya se procesó este update\nconst m = $('POST /webhook/consultas/telegram').first().json.body?.message;\nif (!m || m.chat.type !== 'private') return [];   // solo chats privados\nreturn [{ json: { chat_id: m.chat.id, from_id: m.from?.id, texto: (m.text || '').trim(),\n  contacto: m.contact ? { phone: m.contact.phone_number, user_id: m.contact.user_id } : null } }];"
+      },
+      "position": [
+        480,
+        180
+      ]
+    },
+    {
+      "id": "n112",
+      "name": "¿Quién es? (consultas)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT v.usuario, v.verif_paso,\n  EXISTS (SELECT 1 FROM verificaciones x WHERE x.chat_id = v.chat_id AND x.usuario = v.usuario) AS verificado\nFROM consulta_vinculos v WHERE v.chat_id = $1",
+        "options": {
+          "queryReplacement": "={{ [$json.chat_id] }}"
+        }
+      },
+      "position": [
+        720,
+        180
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "n113",
+      "name": "Decidir",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const m = $('Leer mensaje').first().json;\nconst v = $json.usuario ? $json : null;\nconst t = m.texto;\nconst base = { chat_id: m.chat_id, from_id: m.from_id };\nconst r = (accion, extra = {}) => [{ json: { ...base, accion, ...extra } }];\n// Registro: enlace personal (?start=código) o \"/soy rep07\" o, si no está registrado, solo \"rep07\"\nconst u = t.match(/^\\/(?:start|soy)\\s+(\\S+)/i)?.[1] || (!v && /^rep[0-9]{2,}$/i.test(t) ? t : null);\nif (u) return r('registrar', { usuario: u.toLowerCase() });\nif (!v) return r('responder', { respuesta: '👋 Soy el asistente de consultas de Eight Academy.\\nAbre el enlace personal que te dio el colegio o escribe tu usuario de representante (ej. rep07).' });\nif (!v.verificado) return r('verificar', { contacto: m.contacto, codigo: /^[0-9]{6}$/.test(t) ? t : null });\nif (t) return r('consulta', { texto: t });\nreturn r('responder', { respuesta: 'Escríbeme tu pregunta, por ejemplo: \"¿Cómo le fue a Mateo esta semana?\"' });"
+      },
+      "position": [
+        960,
+        180
+      ]
+    },
+    {
+      "id": "n114",
+      "name": "¿Qué hacer?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 4,
+        "output": "={{ ({ registrar: 0, verificar: 1, consulta: 2 })[$json.accion] ?? 3 }}",
+        "options": {}
+      },
+      "position": [
+        1200,
+        0
+      ]
+    },
+    {
+      "id": "n115",
+      "name": "Registrar representante",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH r AS (SELECT usuario FROM representantes WHERE usuario = $2 OR codigo = $2 LIMIT 1)\nINSERT INTO consulta_vinculos (chat_id, usuario, verif_paso)\nSELECT $1::bigint, r.usuario, CASE WHEN $3 <> '' THEN 'esperando_codigo' ELSE 'esperando_contacto' END FROM r\nON CONFLICT (chat_id) DO UPDATE SET usuario = EXCLUDED.usuario, verif_paso = EXCLUDED.verif_paso, telefono_verificado = NULL\nRETURNING usuario",
+        "options": {
+          "queryReplacement": "={{ [$json.chat_id, $json.usuario, $env.DEMO_CODIGO || \"\"] }}"
+        }
+      },
+      "position": [
+        1440,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "n116",
+      "name": "Mensaje de registro",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const d = $('Decidir').first().json;\nconst TECLADO = {\"keyboard\":[[{\"text\":\"📱 Compartir mi número\",\"request_contact\":true}]],\"resize_keyboard\":true,\"one_time_keyboard\":true};\nif (!$json.usuario) return [{ json: { metodo: 'sendMessage', payload: { chat_id: d.chat_id,\n  text: '🤔 No encontré ese usuario. Revisa el enlace o el usuario que te dio el colegio.' } } }];\nif ($env.DEMO_CODIGO) return [{ json: { metodo: 'sendMessage', payload: { chat_id: d.chat_id,\n  text: '🔐 Para proteger la información de los estudiantes, escribe tu código de verificación de 6 dígitos (modo demo).' } } }];\nreturn [{ json: { metodo: 'sendMessage', payload: { chat_id: d.chat_id, reply_markup: TECLADO,\n  text: '🔐 Para proteger la información de los estudiantes, verifica tu identidad:\\n\\n1️⃣ Toca \"📱 Compartir mi número\".\\n2️⃣ Escribe el código de 6 dígitos que te entregó el colegio.' } } }];"
+      },
+      "position": [
+        1680,
+        0
+      ]
+    },
+    {
+      "id": "n117",
+      "name": "Verificación (10)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/consulta/verificar",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $json.chat_id, from_id: $json.from_id, contacto: $json.contacto, codigo: $json.codigo }) }}",
+        "options": {
+          "timeout": 30000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-pulse-interno",
+              "value": "={{ $env.PULSE_INTERNAL_TOKEN || \"\" }}"
+            }
+          ]
+        }
+      },
+      "position": [
+        1440,
+        180
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n118",
+      "name": "Consulta (10)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/consulta",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $json.chat_id, texto: $json.texto }) }}",
+        "options": {
+          "timeout": 90000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-pulse-interno",
+              "value": "={{ $env.PULSE_INTERNAL_TOKEN || \"\" }}"
+            }
+          ]
+        }
+      },
+      "position": [
+        1440,
+        360
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n119",
+      "name": "Armar mensaje",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "return $input.all().map(i => ({ json: { metodo: 'sendMessage', payload: { chat_id: i.json.chat_id, text: String(i.json.respuesta || '') } } }));"
+      },
+      "position": [
+        1440,
+        540
+      ]
+    },
+    {
+      "id": "n120",
+      "name": "Telegram: responder",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_CONSULTAS_TOKEN + '/' + $json.metodo }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "position": [
+        1920,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Cada 3 segundos": {
+      "main": [
+        [
+          {
+            "node": "¿Bot configurado? + offset",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Bot configurado? + offset": {
+      "main": [
+        [
+          {
+            "node": "Telegram: mensajes nuevos",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram: mensajes nuevos": {
+      "main": [
+        [
+          {
+            "node": "Guardar offset + separar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar offset + separar": {
+      "main": [
+        [
+          {
+            "node": "Procesar update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST /webhook/consultas/telegram": {
+      "main": [
+        [
+          {
+            "node": "¿Ya procesado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Ya procesado?": {
+      "main": [
+        [
+          {
+            "node": "Leer mensaje",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer mensaje": {
+      "main": [
+        [
+          {
+            "node": "¿Quién es? (consultas)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Quién es? (consultas)": {
+      "main": [
+        [
+          {
+            "node": "Decidir",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decidir": {
+      "main": [
+        [
+          {
+            "node": "¿Qué hacer?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Qué hacer?": {
+      "main": [
+        [
+          {
+            "node": "Registrar representante",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Verificación (10)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Consulta (10)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Armar mensaje",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar representante": {
+      "main": [
+        [
+          {
+            "node": "Mensaje de registro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mensaje de registro": {
+      "main": [
+        [
+          {
+            "node": "Telegram: responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar mensaje": {
+      "main": [
+        [
+          {
+            "node": "Telegram: responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none"
+  },
+  "id": "pulse09wf0000000"
+}

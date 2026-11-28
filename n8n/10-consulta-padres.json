@@ -1,0 +1,1173 @@
+{
+  "name": "10 · Consulta de padres (bot de consultas): verificación + asistencia, % y novedades",
+  "nodes": [
+    {
+      "id": "n121",
+      "name": "POST /webhook/consulta/verificar",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "consulta/verificar",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "eight-pulse-consulta-verificar"
+    },
+    {
+      "id": "n122",
+      "name": "Leer verificación",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const tok = $env.PULSE_INTERNAL_TOKEN;\nif (tok && (($json.headers || {})['x-pulse-interno'] !== tok)) throw new Error('Llamada interna no autorizada');\n\nconst b = $json.body || {};\nif (!b.chat_id) throw new Error('Falta chat_id');\nreturn [{ json: { chat_id: b.chat_id, from_id: b.from_id, contacto: b.contacto || null,\n  codigo: /^\\d{6}$/.test(String(b.codigo || '').trim()) ? String(b.codigo).trim() : null } }];"
+      },
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "id": "n123",
+      "name": "Estado del vínculo",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT v.usuario, v.verif_paso, v.telefono_verificado,\n  (SELECT array_agg(DISTINCT r.telefono) FROM representantes r WHERE r.usuario = v.usuario) AS telefonos\nFROM consulta_vinculos v WHERE v.chat_id = $1",
+        "options": {
+          "queryReplacement": "={{ [$json.chat_id] }}"
+        }
+      },
+      "position": [
+        480,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "n124",
+      "name": "Decidir verificación",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const d = $('Leer verificación').first().json;\nconst v = $json;\nconst out = (respuesta, tipo, extra = {}) => [{ json: { accion: 'responder', chat_id: d.chat_id, respuesta, ...extra,\n  log: { usuario: v.usuario || '', tipo, resultado: tipo } } }];\nif (!v.usuario)\n  return out('Para verificarte, primero escribe tu usuario de representante (ej. rep07).', 'verificacion_sin_proceso');\nconst ult9 = s => String(s || '').replace(/\\D/g, '').slice(-9);\nif (d.contacto) {\n  // Telegram confirma el número, pero hay que exigir que sea el contacto de QUIEN escribe\n  if (String(d.contacto.user_id || '') !== String(d.from_id || ''))\n    return out('🔒 Ese contacto no es el tuyo. Usa el botón \"📱 Compartir mi número\" para enviar tu propio número.', 'verificacion_contacto_ajeno', { teclado: true });\n  const coincide = (v.telefonos || []).some(t => ult9(t).length === 9 && ult9(t) === ult9(d.contacto.phone));\n  if (!coincide)\n    return out('🔒 Tu número no coincide con el que el colegio tiene registrado para ' + v.usuario + '. Comunícate con secretaría para actualizarlo.', 'verificacion_telefono_no_coincide', { quitar_teclado: true });\n  return [{ json: { accion: 'telefono_ok', chat_id: d.chat_id, usuario: v.usuario, telefono: String(d.contacto.phone).replace(/\\D/g, '') } }];\n}\nif (d.codigo) {\n  if (v.verif_paso !== 'esperando_codigo')\n    return out('Primero comparte tu número con el botón \"📱 Compartir mi número\".', 'verificacion_falta_telefono', { teclado: true });\n  return [{ json: { accion: 'codigo', chat_id: d.chat_id, usuario: v.usuario, codigo: d.codigo, telefono: v.telefono_verificado } }];\n}\nreturn v.verif_paso === 'esperando_codigo'\n  ? out('🔐 Escribe el código de 6 dígitos que te entregó el colegio.', 'verificacion_instrucciones')\n  : out('🔐 Para proteger la información de los estudiantes, primero verifica tu identidad:\\n\\n1️⃣ Toca \"📱 Compartir mi número\".\\n2️⃣ Escribe el código de 6 dígitos que te entregó el colegio.', 'verificacion_instrucciones', { teclado: true });"
+      },
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "id": "n125",
+      "name": "¿Qué paso?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 3,
+        "output": "={{ ({ responder: 0, telefono_ok: 1, codigo: 2 })[$json.accion] }}",
+        "options": {}
+      },
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "id": "n126",
+      "name": "Guardar teléfono verificado",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE consulta_vinculos SET verif_paso = 'esperando_codigo', telefono_verificado = $2 WHERE chat_id = $1 RETURNING chat_id",
+        "options": {
+          "queryReplacement": "={{ [$json.chat_id, $json.telefono] }}"
+        }
+      },
+      "position": [
+        1200,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      }
+    },
+    {
+      "id": "n127",
+      "name": "Pedir código",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const d = $('Decidir verificación').first().json;\nreturn [{ json: { chat_id: d.chat_id, quitar_teclado: true,\n  respuesta: '✅ Número verificado.\\n\\n🔐 Ahora escribe el código de 6 dígitos que te entregó el colegio (vence en 7 días; tienes 3 intentos).',\n  log: { usuario: d.usuario, tipo: 'verificacion_telefono_ok', resultado: 'ok' } } }];"
+      },
+      "position": [
+        1440,
+        0
+      ]
+    },
+    {
+      "id": "n128",
+      "name": "Intento de código",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE codigos_vinculacion SET intentos = intentos + 1\nWHERE usuario = $1 AND usado_en IS NULL\nRETURNING intentos, vence > now() AS vigente,\n  codigo_hash = encode(sha256(convert_to($1 || ':' || $2, 'UTF8')), 'hex') AS coincide",
+        "options": {
+          "queryReplacement": "={{ [$json.usuario, $json.codigo] }}"
+        }
+      },
+      "position": [
+        1200,
+        180
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "n129",
+      "name": "Evaluar código",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const d = $('Decidir verificación').first().json;\nconst c = $json;\nconst out = (respuesta, tipo) => [{ json: { accion: 'responder', chat_id: d.chat_id, respuesta, log: { usuario: d.usuario, tipo, resultado: tipo } } }];\n// Modo demo: código fijo (DEMO_CODIGO). En producción, código de un solo uso emitido por secretaría.\nif ($env.DEMO_CODIGO && d.codigo === $env.DEMO_CODIGO) return [{ json: { accion: 'verificado', chat_id: d.chat_id, usuario: d.usuario, telefono: d.telefono || '' } }];\nif (c.intentos === undefined || c.intentos === null) return out('No hay un código vigente para tu usuario. Pide uno nuevo en secretaría.', 'verificacion_sin_codigo');\nif (!c.vigente) return out('⌛ Tu código venció. Pide uno nuevo en secretaría.', 'verificacion_codigo_vencido');\nif (c.intentos > 3) return out('🔒 Superaste los 3 intentos. Por seguridad, pide un código nuevo en secretaría.', 'verificacion_bloqueada');\nif (!c.coincide) return out('❌ Código incorrecto. Te quedan ' + (3 - c.intentos) + ' intento(s).', 'verificacion_codigo_incorrecto');\nreturn [{ json: { accion: 'verificado', chat_id: d.chat_id, usuario: d.usuario, telefono: d.telefono } }];"
+      },
+      "position": [
+        1440,
+        180
+      ]
+    },
+    {
+      "id": "n130",
+      "name": "¿Código correcto?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.accion === 'verificado' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        1680,
+        0
+      ]
+    },
+    {
+      "id": "n131",
+      "name": "Completar verificación",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH usado AS (UPDATE codigos_vinculacion SET usado_en = now() WHERE usuario = $2 AND usado_en IS NULL RETURNING usuario),\n     ver AS (INSERT INTO verificaciones (chat_id, usuario, telefono) VALUES ($1, $2, $3)\n             ON CONFLICT (chat_id, usuario) DO UPDATE SET telefono = EXCLUDED.telefono, verificado_en = now() RETURNING chat_id)\nUPDATE consulta_vinculos SET verif_paso = NULL WHERE chat_id = $1\nRETURNING (SELECT string_agg(DISTINCT split_part(r.nombre, ' ', 1), '') FROM representantes r WHERE r.usuario = $2) AS nombre",
+        "options": {
+          "queryReplacement": "={{ [$json.chat_id, $json.usuario, $json.telefono || \"\"] }}"
+        }
+      },
+      "position": [
+        1920,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      }
+    },
+    {
+      "id": "n132",
+      "name": "Bienvenida verificada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const d = $('Evaluar código').first().json;\nreturn [{ json: { chat_id: d.chat_id, quitar_teclado: true,\n  respuesta: '✅ ¡Listo' + ($json.nombre ? ', ' + $json.nombre : '') + '! Verificamos tu identidad.\\n\\nAhora puedes:\\n• Preguntar cómo va tu hijo/a: \"¿Cómo le fue a Mateo esta semana?\" o \"¿Qué porcentaje de asistencia tiene?\"\\n\\nPara justificar una falta, usa el bot de avisos del colegio.',\n  log: { usuario: d.usuario, tipo: 'verificacion_completa', resultado: 'ok' } } }];"
+      },
+      "position": [
+        2160,
+        0
+      ]
+    },
+    {
+      "id": "n133",
+      "name": "Mensaje de verificación",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const TECLADO = {\"keyboard\":[[{\"text\":\"📱 Compartir mi número\",\"request_contact\":true}]],\"resize_keyboard\":true,\"one_time_keyboard\":true};\nreturn $input.all().map(i => {\n  const j = i.json;\n  const payload = { chat_id: j.chat_id, text: String(j.respuesta || '') };\n  if (j.teclado) payload.reply_markup = TECLADO;\n  else if (j.quitar_teclado) payload.reply_markup = { remove_keyboard: true };\n  return { json: { metodo: 'sendMessage', payload, log: { chat_id: j.chat_id, ...(j.log || {}) } } };\n});"
+      },
+      "position": [
+        2400,
+        0
+      ]
+    },
+    {
+      "id": "n134",
+      "name": "Telegram: verificación",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_CONSULTAS_TOKEN + '/' + $json.metodo }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "position": [
+        2640,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n135",
+      "name": "Log de verificación",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO consultas_log (chat_id, usuario, moodle_userid, tipo, periodo, resultado)\nVALUES ($1, NULLIF($2, ''), NULLIF($3, 0), $4, NULLIF($5, ''), $6)\nRETURNING id",
+        "options": {
+          "queryReplacement": "={{ [($json.log ?? $('Mensaje de verificación').item.json.log).chat_id, ($json.log ?? $('Mensaje de verificación').item.json.log).usuario || \"\", ($json.log ?? $('Mensaje de verificación').item.json.log).moodle_userid || 0, ($json.log ?? $('Mensaje de verificación').item.json.log).tipo || \"consulta\", ($json.log ?? $('Mensaje de verificación').item.json.log).periodo || \"\", ($json.log ?? $('Mensaje de verificación').item.json.log).resultado || \"ok\"] }}"
+        }
+      },
+      "position": [
+        2880,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      }
+    },
+    {
+      "id": "n136",
+      "name": "POST /webhook/consulta",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "consulta",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "position": [
+        0,
+        180
+      ],
+      "webhookId": "eight-pulse-consulta"
+    },
+    {
+      "id": "n137",
+      "name": "Leer consulta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const tok = $env.PULSE_INTERNAL_TOKEN;\nif (tok && (($json.headers || {})['x-pulse-interno'] !== tok)) throw new Error('Llamada interna no autorizada');\n\n// Entrada: { chat_id, texto }. Modo simulado para pruebas sin IA: { ..., analisis: { tipo, periodo, hijo } }\nconst b = $json.body || {};\nif (!b.chat_id) throw new Error('Falta chat_id');\nreturn [{ json: { chat_id: b.chat_id, texto: String(b.texto || '').trim(), analisis: b.analisis || null } }];"
+      },
+      "position": [
+        240,
+        180
+      ]
+    },
+    {
+      "id": "n138",
+      "name": "¿Quién pregunta? (verificación y límite)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- La familia se identificó con su enlace personal secreto en el bot de avisos (07): eso es la verificación\nSELECT v.usuario, true AS verificado,\n  (SELECT count(*) FROM consultas_log l WHERE l.chat_id = v.chat_id AND l.creado > now() - interval '1 hour'\n     AND l.tipo NOT LIKE 'verificacion%')::int AS consultas_hora,\n  (SELECT json_agg(json_build_object('id', r.moodle_userid, 'rep_nombre', r.nombre)) FROM representantes r WHERE r.usuario = v.usuario) AS hijos,\n  (SELECT json_build_object('pregunta', c.pregunta, 'respuesta', c.respuesta) FROM consulta_contexto c\n     WHERE c.chat_id = v.chat_id AND c.actualizado > now() - interval '20 minutes') AS previo\nFROM telegram_vinculos v WHERE v.chat_id = $1 AND v.rol = 'representante'",
+        "options": {
+          "queryReplacement": "={{ [$json.chat_id] }}"
+        }
+      },
+      "position": [
+        480,
+        180
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "n139",
+      "name": "Autorizar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const d = $('Leer consulta').first().json;\nconst a = $json;\nconst negar = (respuesta, resultado, extra = {}) => [{ json: { autorizado: false, chat_id: d.chat_id, respuesta, ...extra,\n  log: { usuario: a.usuario || '', tipo: 'denegada', resultado } } }];\nif (!a.usuario || !a.verificado)\n  return negar('🔒 Para consultar información de tus hijos primero debes verificar tu identidad. Escribe tu usuario de representante (ej. rep07).', 'no_verificado');\nif (a.consultas_hora >= 20) return negar('⏳ Hiciste muchas consultas en la última hora. Intenta de nuevo más tarde.', 'limite');\nconst hijos = (a.hijos || []).filter(h => h.id);\nif (!hijos.length) return negar('No encuentro estudiantes asociados a tu usuario. Comunícate con secretaría.', 'sin_hijos');\nreturn [{ json: { autorizado: true, chat_id: d.chat_id, usuario: a.usuario, rep_nombre: hijos[0].rep_nombre, hijos_ids: hijos.map(h => Number(h.id)), previo: a.previo || null } }];"
+      },
+      "position": [
+        720,
+        180
+      ]
+    },
+    {
+      "id": "n140",
+      "name": "¿Autorizado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.autorizado }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        960,
+        180
+      ]
+    },
+    {
+      "id": "n141",
+      "name": "Moodle: asistencia (conector 01)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "http://localhost:5678/webhook/consulta/asistencia?curso=9A-2026",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "position": [
+        1200,
+        360
+      ]
+    },
+    {
+      "id": "n142",
+      "name": "Preparar clasificación",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const d = $('Leer consulta').first().json;\nconst a = $('Autorizar').first().json;\n// Filtro de seguridad: de todo el curso, quedan SOLO los hijos del representante verificado\nconst hijos = ($json.alumnos || []).filter(x => a.hijos_ids.includes(Number(x.alumno)));\nconst base = { chat_id: d.chat_id, usuario: a.usuario, rep_nombre: a.rep_nombre, texto: d.texto, hijos };\nif (d.analisis) return [{ json: { ...base, modo: 'simulado', analisis: d.analisis } }];\n\nconst PROMPT = `Eres la Ventanilla Única de un colegio. Un representante verificado escribe por Telegram.\nSus hijos/as en el colegio: ${hijos.map(h => h.nombre.split(' ')[0]).join(', ')}.\n\nClasifica SOLO lo que pide. No respondas la pregunta ni inventes datos:\n- tipo: \"semana\" (cómo le fue / asistencia día por día), \"porcentaje\" (porcentaje o cuántas faltas lleva),\n  \"justificaciones\" (estado de una justificación enviada), \"bienestar\" (cómo está, ánimo, DECE),\n  \"notas\" (calificaciones, cómo va en las materias, promedio), \"tareas\" (deberes, tareas pendientes,\n  entregas, fechas de entrega), \"general\" (resumen o novedades), \"justificacion\" (está JUSTIFICANDO una falta: cuenta un motivo\n  como \"faltó por gripe\"), u \"otro\" (saludo u otra cosa).\n- periodo: \"esta_semana\" (por defecto), \"semana_pasada\" o \"periodo\" (todo el periodo / en total).\n- filtro_tareas: solo si pregunta por tareas: \"atrasadas\" (atrasadas, vencidas, que no entregó), \"pendientes\" (por entregar),\n  \"entregadas\", o \"\" (todas).\n- Si el mensaje es una repregunta corta (\"¿por qué?\", \"¿y en inglés?\", \"¿y la semana pasada?\"), usa la\n  CONVERSACIÓN PREVIA para decidir tipo, materia, hijo y periodo.\n- materia: la materia por la que pregunta (ej. \"Lengua\", \"Matemática\", \"Inglés\"), o \"\" si no nombra una.\n- hijo: el nombre del estudiante tal como lo escribió el representante, o \"\" si no nombra a nadie.\n  Si pregunta por alguien que NO está en la lista de sus hijos, clasifica igual la pregunta (no uses \"otro\")\n  y pon ese nombre en hijo: el sistema decide qué responder.`;\nconst schema = {\n  type: 'object',\n  properties: {\n    tipo: { type: 'string', enum: ['semana', 'porcentaje', 'notas', 'tareas', 'justificaciones', 'bienestar', 'general', 'justificacion', 'otro'] },\n    periodo: { type: 'string', enum: ['esta_semana', 'semana_pasada', 'periodo'] },\n    hijo: { type: 'string' },\n    materia: { type: 'string' },\n    filtro_tareas: { type: 'string', enum: ['', 'atrasadas', 'pendientes', 'entregadas'] },\n  },\n  required: ['tipo', 'periodo', 'hijo', 'materia', 'filtro_tareas'],\n  additionalProperties: false,\n};\nconst openai = {\n  temperature: 0,\n  response_format: { type: 'json_schema', json_schema: { name: 'consulta_padres', strict: true, schema } },\n  messages: [{ role: 'system', content: PROMPT + (a.previo ? '\\n\\nCONVERSACIÓN PREVIA (hace pocos minutos):\\nPregunta: ' + a.previo.pregunta + '\\nRespuesta: ' + String(a.previo.respuesta).slice(0, 600) : '') },\n    { role: 'user', content: 'Mensaje del representante: ' + d.texto }],\n};\nreturn [{ json: { ...base, modo: 'openai', openai } }];"
+      },
+      "position": [
+        1440,
+        360
+      ]
+    },
+    {
+      "id": "n143",
+      "name": "¿Usar OpenAI?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.modo === 'openai' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        1680,
+        180
+      ]
+    },
+    {
+      "id": "n144",
+      "name": "OpenAI: clasificar consulta",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.OPENAI_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ ...$('Preparar clasificación').first().json.openai, model: ($env.OPENAI_MODEL || 'gpt-4o-mini') }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "position": [
+        1920,
+        180
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n145",
+      "name": "¿Falló el principal?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ !$json.choices }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "position": [
+        2160,
+        180
+      ]
+    },
+    {
+      "id": "n146",
+      "name": "OpenAI: respaldo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $env.OPENAI_API_KEY }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ ...$('Preparar clasificación').first().json.openai, model: ($env.OPENAI_MODEL_RESPALDO || 'gpt-4o') }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "position": [
+        2400,
+        180
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n147",
+      "name": "Resolver hijo (solo sus representados)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const p = $('Preparar clasificación').first().json;\nconst out = (respuesta, resultado, extra = {}) => [{ json: { accion: 'responder', chat_id: p.chat_id, respuesta, ...extra,\n  log: { usuario: p.usuario, tipo: 'consulta', resultado } } }];\nlet a = null;\nif (p.modo === 'simulado') a = p.analisis;\nelse {\n  const msg = $json.choices?.[0]?.message;\n  if (msg && !msg.refusal && $json.choices[0].finish_reason === 'stop') { try { a = JSON.parse(msg.content || ''); } catch {} }\n}\nif (!a) return out('😕 No pude procesar tu mensaje en este momento. Intenta otra vez en unos minutos.', 'error_ia');\nif (a.tipo === 'justificacion') return [{ json: { accion: 'ventanilla', chat_id: p.chat_id, usuario: p.usuario, rep_nombre: p.rep_nombre, texto: p.texto,\n  log: { usuario: p.usuario, tipo: 'justificacion', resultado: 'derivada_ventanilla' } } }];\nconst primeros = p.hijos.map(h => h.nombre.split(' ')[0]).join(' o ');\n\n// Solo cuentan las palabras que escribió el representante y solo se busca entre SUS hijos\nconst norm = s => String(s || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[^a-z\\s]/g, ' ').trim();\nconst escrito = new Set(norm(p.texto).split(/\\s+/));\nconst pedido = p.modo === 'simulado' ? norm(a.hijo) : norm(a.hijo).split(/\\s+/).filter(w => escrito.has(w)).join(' ');\nlet hijo = null;\nif (pedido) {\n  const t = pedido.split(/\\s+/);\n  const m = p.hijos.filter(h => { const w = norm(h.nombre).split(/\\s+/); return t.every(x => w.some(y => y.startsWith(x))); });\n  if (m.length !== 1) return out('🔒 Solo puedo darte información de tus representados: ' + p.hijos.map(h => h.nombre.split(' ')[0]).join(', ') + '.', 'otro_alumno');\n  hijo = m[0];\n}\n// El nombre (si lo hay) ya se validó: recién ahora se atiende el saludo u otra cosa\nif (a.tipo === 'otro') return out('👋 Puedo contarte cómo va ' + primeros + ': notas, tareas pendientes con sus fechas, asistencia de la semana, porcentaje de asistencia, estado de justificaciones y bienestar.\\nEjemplo: \"¿Cómo le fue a ' + p.hijos[0].nombre.split(' ')[0] + ' esta semana?\"\\n\\nPara justificar una falta, cuéntame qué pasó (ej. \"faltó el lunes por gripe\").', 'ayuda');\nif (!hijo) {\n  if (p.hijos.length !== 1) return out('¿De quién quieres saber: ' + primeros + '?', 'pregunta_hijo');\n  hijo = p.hijos[0];\n}\n\n// Periodo (America/Guayaquil): semana de lunes a domingo\nconst hoy = new Date(Date.now() - 5 * 3600e3); hoy.setUTCHours(12, 0, 0, 0);\nconst lunes = new Date(hoy); lunes.setUTCDate(hoy.getUTCDate() - ((hoy.getUTCDay() + 6) % 7));\nconst iso = x => x.toISOString().slice(0, 10);\nconst mas = (x, n) => { const y = new Date(x); y.setUTCDate(y.getUTCDate() + n); return y; };\nlet desde, hasta;\nif (a.periodo === 'semana_pasada') { desde = iso(mas(lunes, -7)); hasta = iso(mas(lunes, -1)); }\nelse if (a.periodo === 'periodo') { desde = (hijo.detalle || [])[0]?.fecha || iso(lunes); hasta = iso(hoy); }\nelse { desde = iso(lunes); hasta = iso(mas(lunes, 6)); }\nreturn [{ json: { accion: 'datos', chat_id: p.chat_id, usuario: p.usuario, tipo: a.tipo, periodo: a.periodo, materia: a.materia || '', filtro_tareas: a.filtro_tareas || '', desde, hasta,\n  hijo: { id: Number(hijo.alumno), nombre: hijo.nombre, sesiones: hijo.sesiones, presentes: hijo.presentes, atrasos: hijo.atrasos,\n    faltas: hijo.faltas, justificadas: hijo.justificadas, porcentaje: hijo.porcentaje, detalle: hijo.detalle || [] } } }];"
+      },
+      "position": [
+        2640,
+        180
+      ]
+    },
+    {
+      "id": "n148",
+      "name": "¿Qué responder?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 3,
+        "output": "={{ ({ responder: 0, ventanilla: 1, datos: 2 })[$json.accion] }}",
+        "options": {}
+      },
+      "position": [
+        2880,
+        180
+      ]
+    },
+    {
+      "id": "n149",
+      "name": "Ventanilla: es una justificación (08)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/ventanilla",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $json.chat_id, usuario: $json.usuario, nombre: $json.rep_nombre, texto: $json.texto }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "position": [
+        3120,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n150",
+      "name": "Moodle: notas y tareas (12)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "={{ 'http://localhost:5678/webhook/consulta/academico?alumno=' + $json.hijo.id }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "position": [
+        3120,
+        180
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n151",
+      "name": "Justificaciones y bienestar (solo de este alumno)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n  (SELECT coalesce(json_agg(json_build_object('id', s.id, 'estado', s.estado, 'fecha_inicio', s.fecha_inicio, 'fecha_fin', s.fecha_fin, 'motivo', s.motivo) ORDER BY s.creado DESC), '[]')\n     FROM solicitudes s WHERE s.moodle_userid = $1 AND s.creado > now() - interval '30 days') AS solicitudes,\n  -- Las alertas del DECE son por faltas (límite o reiteradas): a la familia solo se le dice que existe, sin detalle\n  EXISTS (SELECT 1 FROM alertas al WHERE al.moodle_userid = $1 AND al.creado > now() - interval '14 days') AS alerta_faltas",
+        "options": {
+          "queryReplacement": "={{ [$('Resolver hijo (solo sus representados)').first().json.hijo.id, $('Resolver hijo (solo sus representados)').first().json.desde, $('Resolver hijo (solo sus representados)').first().json.hasta] }}"
+        }
+      },
+      "position": [
+        3360,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      }
+    },
+    {
+      "id": "n152",
+      "name": "Armar respuesta (plantilla)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const r = $('Resolver hijo (solo sus representados)').first().json;\nconst n = $json;\nconst h = r.hijo;\nconst nom = h.nombre.split(' ')[0];\nconst DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];\nconst ICONO = { presente: '✅', atraso: '⏰', falta: '❌', justificada: '📝' };\nconst dm = f => { const x = new Date(String(f).slice(0, 10) + 'T12:00:00Z'); return x.getUTCDate() + '/' + (x.getUTCMonth() + 1); };\nconst dias = h.detalle.filter(x => x.fecha >= r.desde && x.fecha <= r.hasta);\nconst asistio = dias.filter(x => x.estado === 'presente' || x.estado === 'atraso').length;\nconst pct = dias.length ? Math.round(100 * asistio / dias.length) : null;\nconst sinJust = dias.filter(x => x.estado === 'falta');\nconst etiqueta = { esta_semana: 'esta semana', semana_pasada: 'la semana pasada', periodo: 'en el periodo' }[r.periodo];\n\nconst bloqueSemana = () => {\n  if (!dias.length) return '📊 ' + nom + ': no hay clases registradas ' + etiqueta + '.';\n  const l = ['📊 ' + nom + ' · ' + (r.periodo === 'periodo' ? 'del ' : 'semana del ') + dm(dias[0].fecha) + ' al ' + dm(dias[dias.length - 1].fecha)];\n  if (r.periodo !== 'periodo') l.push(dias.map(x => DIAS[new Date(x.fecha + 'T12:00:00Z').getUTCDay()] + ' ' + dm(x.fecha) + ' ' + ICONO[x.estado]).join(' · '));\n  l.push('Asistencia ' + etiqueta + ': ' + pct + ' % (' + asistio + ' de ' + dias.length + ' días)');\n  if (sinJust.length) l.push('⚠️ ' + sinJust.length + ' falta(s) sin justificar: ' + sinJust.map(x => dm(x.fecha)).join(', ') + '. Si hubo un motivo, cuéntamelo aquí.');\n  return l.join('\\n');\n};\nconst total = 'Todo el periodo: ' + h.porcentaje + ' % (' + (h.presentes + h.atrasos) + ' de ' + h.sesiones + ' días)';\nconst bloquePorcentaje = () => '📈 Asistencia de ' + nom + '\\n• ' +\n  (r.periodo === 'periodo' ? total : (pct === null ? 'Sin clases ' + etiqueta : etiqueta[0].toUpperCase() + etiqueta.slice(1) + ': ' + pct + ' %') + ' · ' + total) + '\\n' +\n  '• Faltas sin justificar: ' + h.faltas + ' · Justificadas: ' + h.justificadas + ' · Atrasos: ' + h.atrasos;\nconst EST = { pendiente: '⏳ pendiente', aprobada: '✅ aprobada', rechazada: '❌ rechazada' };\nconst bloqueJust = () => {\n  const s = n.solicitudes || [];\n  if (!s.length) return '📝 Justificaciones: ninguna en los últimos 30 días.';\n  return '📝 Justificaciones de ' + nom + ':\\n' + s.slice(0, 5).map(x => '• SOL-' + String(x.id).padStart(4, '0') + ' · ' + dm(x.fecha_inicio) +\n    (x.fecha_fin && String(x.fecha_fin).slice(0, 10) !== String(x.fecha_inicio).slice(0, 10) ? '–' + dm(x.fecha_fin) : '') + ' · ' + (x.motivo || '') + ' · ' + (EST[x.estado] || x.estado)).join('\\n');\n};\nconst bloqueBienestar = () => {\n  const l = ['💬 Bienestar de ' + nom];\n  if (n.alerta_faltas) l.push('⚠️ El DECE está al tanto de sus faltas y se comunicará contigo.');\n  else l.push('Sin alertas del DECE en las últimas dos semanas.');\n  l.push('Si quieres conversar con el DECE, comunícate con el colegio.');\n  return l.join('\\n');\n};\nconst ac = (() => { try { return $('Moodle: notas y tareas (12)').first().json || {}; } catch { return {}; } })();\n// Filtro por materia (\"¿cómo va en Lengua?\"): la materia es lo que va antes de \" · \" en el nombre de la tarea\nconst sinTilde = x => String(x || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase();\nconst materiaDe = n => String(n || '').split(' · ')[0];\nconst materias = [...new Set([...(ac.notas || []), ...(ac.tareas || [])].map(x => materiaDe(x.nombre)))];\nconst pedida = sinTilde(r.materia).replace(/^(la |el )?(materia de |clase de )?/, '').trim();\nconst SIN = { lenguaje: 'lengua', literatura: 'lengua', castellano: 'lengua', ingles: 'ingles', matematicas: 'matematica', mate: 'matematica',\n  ciencias: 'ciencias', sociales: 'sociales', historia: 'sociales' };\nconst clave = pedida ? (SIN[pedida] || pedida) : '';\nconst deMateria = x => !clave || sinTilde(materiaDe(x.nombre)).includes(clave) || clave.split(' ').some(w => w.length > 3 && sinTilde(materiaDe(x.nombre)).includes(w));\nconst materiaNoEncontrada = () => '🤔 No encuentro la materia \"' + r.materia + '\" para ' + nom + '. Materias con registros: ' + materias.join(', ') + '.';\nconst bloqueNotas = () => {\n  const todas = (ac.notas || []).filter(x => x.nota !== null);\n  const ns = todas.filter(deMateria);\n  if (clave && !(ac.notas || []).some(deMateria)) return materiaNoEncontrada();\n  if (clave && !ns.length) {\n    // Explica POR QUÉ no hay nota, con el estado real de sus tareas en esa materia\n    const mat = materias.find(m => deMateria({ nombre: m }));\n    const tm = (ac.tareas || []).filter(deMateria);\n    const porque = tm.map(t => t.estado === 'pendiente' ? 'la tarea \"' + t.nombre.split(' · ').slice(1).join(' · ') + '\" vence el ' + t.vence_txt + ' y aún no se califica'\n      : t.estado === 'vencida' ? 'la tarea \"' + t.nombre.split(' · ').slice(1).join(' · ') + '\" venció el ' + t.vence_txt + ' y no fue entregada'\n      : 'la tarea \"' + t.nombre.split(' · ').slice(1).join(' · ') + '\" fue entregada y está por calificar').join('; ');\n    return '📚 ' + nom + ' todavía no tiene nota en ' + mat + (porque ? ': ' + porque + '.' : '.');\n  }\n  if (!ns.length) return '📚 ' + nom + ' todavía no tiene notas registradas.';\n  if (clave) return '📚 ' + materiaDe(ns[0].nombre) + ' · ' + nom + ' (sobre 10)\\n' + ns.map(x => '• ' + x.nombre.split(' · ').slice(1).join(' · ') + ': ' + x.nota).join('\\n');\n  return '📚 Notas de ' + nom + ' (sobre 10)\\n' + ns.map(x => '• ' + x.nombre + ': ' + x.nota).join('\\n') +\n    '\\nPromedio: ' + ac.promedio + ' / 10';\n};\nconst bloqueTareas = () => {\n  if (clave && !(ac.tareas || []).some(deMateria)) return materiaNoEncontrada();\n  // Filtro por estado: \"atrasadas\" = vencidas sin entregar; \"pendientes\" = por entregar (incluye atrasadas); \"entregadas\"\n  const F = { atrasadas: ['vencida'], pendientes: ['pendiente', 'vencida'], entregadas: ['entregada'] }[r.filtro_tareas];\n  const ts = (ac.tareas || []).filter(deMateria).filter(x => !F || F.includes(x.estado));\n  const TIT = { atrasadas: 'Tareas atrasadas', pendientes: 'Tareas por entregar', entregadas: 'Tareas entregadas' }[r.filtro_tareas] || 'Tareas';\n  if (!ts.length) return F ? '🎉 ' + nom + ' no tiene ' + TIT.toLowerCase() + '.' : '🗂️ ' + nom + ' no tiene tareas registradas.';\n  const ICO = { entregada: '✅', pendiente: '⏳', vencida: '❌' };\n  const txt = { entregada: 'entregada', pendiente: 'pendiente', vencida: 'vencida, sin entregar' };\n  return '🗂️ ' + TIT + ' de ' + nom + '\\n' + ts.map(x => ICO[x.estado] + ' ' + x.nombre + ' · ' + (x.estado === 'pendiente' ? 'vence ' : 'venció ') + x.vence_txt +\n    ' · ' + txt[x.estado] + (x.nota !== null && x.nota !== undefined ? ' · nota ' + x.nota + '/10' : '')).join('\\n');\n};\nconst BLOQUES = { semana: [bloqueSemana], porcentaje: [bloquePorcentaje], notas: [bloqueNotas], tareas: [bloqueTareas],\n  justificaciones: [bloqueJust], bienestar: [bloqueBienestar],\n  general: [bloqueNotas, bloqueTareas, bloqueSemana, bloqueJust] };\nconst respuesta = (BLOQUES[r.tipo] || BLOQUES.general).map(f => f()).join('\\n\\n');\nreturn [{ json: { chat_id: r.chat_id, respuesta, log: { usuario: r.usuario, moodle_userid: h.id, tipo: r.tipo, periodo: r.periodo, resultado: 'ok' } } }];"
+      },
+      "position": [
+        3600,
+        0
+      ]
+    },
+    {
+      "id": "n153",
+      "name": "Guardar contexto (memoria corta)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO consulta_contexto (chat_id, pregunta, respuesta) VALUES ($1, $2, $3)\nON CONFLICT (chat_id) DO UPDATE SET pregunta = EXCLUDED.pregunta, respuesta = EXCLUDED.respuesta, actualizado = now()",
+        "options": {
+          "queryReplacement": "={{ [$json.chat_id, $('Leer consulta').first().json.texto, $json.respuesta] }}"
+        }
+      },
+      "position": [
+        3840,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n154",
+      "name": "Mensaje de la consulta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const TECLADO = {\"keyboard\":[[{\"text\":\"📱 Compartir mi número\",\"request_contact\":true}]],\"resize_keyboard\":true,\"one_time_keyboard\":true};\nreturn $input.all().map(i => {\n  const j = i.json;\n  const payload = { chat_id: j.chat_id, text: String(j.respuesta || '') };\n  if (j.teclado) payload.reply_markup = TECLADO;\n  else if (j.quitar_teclado) payload.reply_markup = { remove_keyboard: true };\n  return { json: { metodo: 'sendMessage', payload, log: { chat_id: j.chat_id, ...(j.log || {}) } } };\n});"
+      },
+      "position": [
+        3840,
+        180
+      ]
+    },
+    {
+      "id": "n155",
+      "name": "Telegram: respuesta de la consulta",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/' + $json.metodo }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.payload) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "position": [
+        4080,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n156",
+      "name": "Log de la consulta",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO consultas_log (chat_id, usuario, moodle_userid, tipo, periodo, resultado)\nVALUES ($1, NULLIF($2, ''), NULLIF($3, 0), $4, NULLIF($5, ''), $6)\nRETURNING id",
+        "options": {
+          "queryReplacement": "={{ [($json.log ?? $('Mensaje de la consulta').item.json.log).chat_id, ($json.log ?? $('Mensaje de la consulta').item.json.log).usuario || \"\", ($json.log ?? $('Mensaje de la consulta').item.json.log).moodle_userid || 0, ($json.log ?? $('Mensaje de la consulta').item.json.log).tipo || \"consulta\", ($json.log ?? $('Mensaje de la consulta').item.json.log).periodo || \"\", ($json.log ?? $('Mensaje de la consulta').item.json.log).resultado || \"ok\"] }}"
+        }
+      },
+      "position": [
+        4320,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "id": "pulsePostgres01",
+          "name": "Pulse Postgres"
+        }
+      }
+    },
+    {
+      "id": "n157",
+      "name": "Resultado de la consulta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "let m = [];\ntry { m = $('Mensaje de la consulta').all().map(i => i.json); } catch {}   // en la derivación a la Ventanilla no hay mensaje propio\nconst r = $('Resolver hijo (solo sus representados)').isExecuted ? $('Resolver hijo (solo sus representados)').first().json : null;\nreturn [{ json: { ok: true, respuesta: m[0]?.payload?.text || null, log: m[0]?.log || r?.log || null } }];"
+      },
+      "position": [
+        4560,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "POST /webhook/consulta/verificar": {
+      "main": [
+        [
+          {
+            "node": "Leer verificación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer verificación": {
+      "main": [
+        [
+          {
+            "node": "Estado del vínculo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Estado del vínculo": {
+      "main": [
+        [
+          {
+            "node": "Decidir verificación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decidir verificación": {
+      "main": [
+        [
+          {
+            "node": "¿Qué paso?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Qué paso?": {
+      "main": [
+        [
+          {
+            "node": "Mensaje de verificación",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Guardar teléfono verificado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Intento de código",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Guardar teléfono verificado": {
+      "main": [
+        [
+          {
+            "node": "Pedir código",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pedir código": {
+      "main": [
+        [
+          {
+            "node": "Mensaje de verificación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Intento de código": {
+      "main": [
+        [
+          {
+            "node": "Evaluar código",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluar código": {
+      "main": [
+        [
+          {
+            "node": "¿Código correcto?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Código correcto?": {
+      "main": [
+        [
+          {
+            "node": "Completar verificación",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mensaje de verificación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Completar verificación": {
+      "main": [
+        [
+          {
+            "node": "Bienvenida verificada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bienvenida verificada": {
+      "main": [
+        [
+          {
+            "node": "Mensaje de verificación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mensaje de verificación": {
+      "main": [
+        [
+          {
+            "node": "Telegram: verificación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram: verificación": {
+      "main": [
+        [
+          {
+            "node": "Log de verificación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "POST /webhook/consulta": {
+      "main": [
+        [
+          {
+            "node": "Leer consulta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer consulta": {
+      "main": [
+        [
+          {
+            "node": "¿Quién pregunta? (verificación y límite)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Quién pregunta? (verificación y límite)": {
+      "main": [
+        [
+          {
+            "node": "Autorizar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Autorizar": {
+      "main": [
+        [
+          {
+            "node": "¿Autorizado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Autorizado?": {
+      "main": [
+        [
+          {
+            "node": "Moodle: asistencia (conector 01)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mensaje de la consulta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Moodle: asistencia (conector 01)": {
+      "main": [
+        [
+          {
+            "node": "Preparar clasificación",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar clasificación": {
+      "main": [
+        [
+          {
+            "node": "¿Usar OpenAI?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Usar OpenAI?": {
+      "main": [
+        [
+          {
+            "node": "OpenAI: clasificar consulta",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resolver hijo (solo sus representados)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI: clasificar consulta": {
+      "main": [
+        [
+          {
+            "node": "¿Falló el principal?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Falló el principal?": {
+      "main": [
+        [
+          {
+            "node": "OpenAI: respaldo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resolver hijo (solo sus representados)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI: respaldo": {
+      "main": [
+        [
+          {
+            "node": "Resolver hijo (solo sus representados)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolver hijo (solo sus representados)": {
+      "main": [
+        [
+          {
+            "node": "¿Qué responder?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Qué responder?": {
+      "main": [
+        [
+          {
+            "node": "Mensaje de la consulta",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ventanilla: es una justificación (08)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Moodle: notas y tareas (12)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Moodle: notas y tareas (12)": {
+      "main": [
+        [
+          {
+            "node": "Justificaciones y bienestar (solo de este alumno)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Justificaciones y bienestar (solo de este alumno)": {
+      "main": [
+        [
+          {
+            "node": "Armar respuesta (plantilla)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar respuesta (plantilla)": {
+      "main": [
+        [
+          {
+            "node": "Mensaje de la consulta",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Guardar contexto (memoria corta)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mensaje de la consulta": {
+      "main": [
+        [
+          {
+            "node": "Telegram: respuesta de la consulta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram: respuesta de la consulta": {
+      "main": [
+        [
+          {
+            "node": "Log de la consulta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log de la consulta": {
+      "main": [
+        [
+          {
+            "node": "Resultado de la consulta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "id": "pulse10wf0000000"
+}
