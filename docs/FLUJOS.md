@@ -167,3 +167,20 @@ Los JSON de `workflows/` se generan con `src/build-workflows.js`: **se editan ah
 
 - **Anderson:** crear el bot real, probar la Ventanilla con OpenAI y una foto real, vincular los celulares para la demo y probar el prompt de extracción ("ayer", "el lunes", foto borrosa) y el de voz.
 - **Carlos (además de su lista):** guion de 3 minutos ([`docs/demo.md`](demo.md)), video de respaldo y ensayo con reloj.
+
+---
+
+## Bot de consultas (Carlos) · flujos 09, 10 y 11 · bot aparte
+
+Segundo bot de Telegram, **independiente del bot de avisos**: la familia **pregunta** y el sistema responde con datos de Moodle.
+
+| Flujo | Qué hace |
+|---|---|
+| **09 · Bot de consultas** | Recibe los mensajes de su propio bot (`TELEGRAM_CONSULTAS_TOKEN`). Registro con el enlace personal de la familia o con `rep07`. |
+| **10 · Consulta de padres** | Verificación de identidad (su propio número de Telegram + código de 6 dígitos del colegio, hash, vence, 3 intentos). Luego responde: asistencia de la semana, porcentaje, justificaciones y bienestar. La IA **solo clasifica** la pregunta; las respuestas son plantillas con datos reales. Solo sus hijos; log y máximo 20 consultas por hora. |
+| **11 · Conector con detalle por día** | Copia del conector 01 con más campos (sesiones, presentes, %, detalle). El 01 del flujo de justificación no se toca. |
+
+- Tablas propias: `consulta_vinculos`, `consulta_updates`, `verificaciones`, `codigos_vinculacion`, `consultas_log`.
+- Código de verificación: `bash src/emitir-codigo.sh rep07 [celular_de_demo]` (el celular debe coincidir con el que comparta en Telegram).
+- Si la familia escribe una justificación en este bot, se le indica usar el bot de avisos.
+- Detalle: [`casos-de-uso/consulta-padres.md`](casos-de-uso/consulta-padres.md).

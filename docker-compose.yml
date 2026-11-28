@@ -77,6 +77,11 @@ services:
       # Telegram (opcional): token del bot creado con @BotFather. Poner TELEGRAM_BOT_TOKEN en .env
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-ventanilla_unica_bot}
+      # Bot de CONSULTAS (Carlos): bot aparte, con su propio token. Vacío = apagado
+      TELEGRAM_CONSULTAS_TOKEN: ${TELEGRAM_CONSULTAS_TOKEN:-}
+      TELEGRAM_CONSULTAS_USERNAME: ${TELEGRAM_CONSULTAS_USERNAME:-}
+      # Token de las llamadas internas entre flujos (09 → 10)
+      PULSE_INTERNAL_TOKEN: ${PULSE_INTERNAL_TOKEN:-}
     ports:
       - "5679:5678"
     volumes:
