@@ -82,7 +82,7 @@ Todo se levanta con `docker-compose.yml` y `setup.sh`.
 ## Integración con Moodle
 
 n8n llama a la **API REST oficial** con el token del servicio externo `eight_pulse`
-(creado por `moodle/bootstrap.php`), que solo habilita las funciones necesarias:
+(creado por `src/moodle/bootstrap.php`), que solo habilita las funciones necesarias:
 
 | Para qué | Función |
 |---|---|
@@ -147,7 +147,7 @@ Esquema completo en [`db/init/`](../db/init). Datos sintéticos: [`data/README.m
 - **Voz en dos pasos (transcripción → análisis):** `gpt-4o-mini` no recibe audio, y las notas de
   voz de Telegram (ogg/opus) sí las acepta el servicio de transcripción. El análisis de inglés se
   hace sobre el texto, así que no evalúa la pronunciación.
-- **Flujos generados por código** (`tools/build-workflows.js`): los JSON se regeneran
+- **Flujos generados por código** (`src/build-workflows.js`): los JSON se regeneran
   igual siempre. Se editan en el generador, no a mano en n8n.
 
 ## Seguridad y privacidad

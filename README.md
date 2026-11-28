@@ -119,15 +119,15 @@ n8n usa la **API REST estándar de Moodle** con un token de un servicio externo 
 5. El docente ve **solo datos agregados** del grupo; el detalle de bienestar lo ve el DECE.
 6. **Solo datos sintéticos** en este repositorio.
 
-## 🚀 Cómo levantarlo
+## 🚀 Cómo correrlo
 
 Requisitos: Docker Desktop, Node.js 24+, una API key de OpenAI.
 
 ```bash
 bash setup.sh                                   # levanta todo, instala Attendance, activa web services, crea el token en .env
-set -a; . ./.env; set +a; node tools/seed-moodle.js  # curso 9A-2026: 30 alumnos sintéticos y 10 días de asistencia
-bash tools/importar.sh                          # genera, importa y publica los 8 flujos de n8n + credencial
-bash tools/reset-demo.sh                        # representantes, check-ins sintéticos y estado inicial de la demo
+set -a; . ./.env; set +a; node src/seed-moodle.js  # curso 9A-2026: 30 alumnos sintéticos y 10 días de asistencia
+bash src/importar.sh                          # genera, importa y publica los 8 flujos de n8n + credencial
+bash src/reset-demo.sh                        # representantes, check-ins sintéticos y estado inicial de la demo
 ```
 
 Agregar a `.env` `OPENAI_API_KEY=...` y `TELEGRAM_BOT_TOKEN=...` (de @BotFather) y ejecutar `docker compose up -d n8n`.
@@ -143,7 +143,7 @@ Agregar a `.env` `OPENAI_API_KEY=...` y `TELEGRAM_BOT_TOKEN=...` (de @BotFather)
 | 07 Bot de Telegram (representante, tutor, alumno, DECE) | `TELEGRAM_BOT_TOKEN` en `.env` |
 | 08 Ventanilla Única (justificación → Moodle) | `POST /webhook/ventanilla` · `/ventanilla/decision` |
 
-Los JSON de `workflows/` se generan con `tools/build-workflows.js`: **no editarlos a mano**.
+Los JSON de `workflows/` se generan con `src/build-workflows.js`: **no editarlos a mano**.
 
 En Git Bash (Windows) exporta antes `MSYS_NO_PATHCONV=1` para los comandos `docker cp/exec`.
 
@@ -181,10 +181,10 @@ Checklist del día: [`PENDIENTES.md`](PENDIENTES.md).
 ├── AI_USAGE.md · PRIOR_WORK.md · LICENSE
 ├── docker-compose.yml       ← Moodle 5.3 + PostgreSQL 17 + n8n
 ├── setup.sh                 ← instala Attendance, activa la API de Moodle, crea el token
-├── workflows/               ← los 8 flujos de n8n (generados por tools/build-workflows.js)
-├── tools/                   ← generador, importador, datos sintéticos, reset de la demo
+├── workflows/               ← los 8 flujos de n8n (generados por src/build-workflows.js)
+├── src/                     ← código: generador de flujos, cliente de Moodle, datos sintéticos, reset de la demo
+│   └── moodle/bootstrap.php ← servicio web eight_pulse (mínimo privilegio)
 ├── db/init/                 ← tablas propias (solicitudes, alertas, check-ins, Telegram)
-├── moodle/bootstrap.php     ← servicio web eight_pulse (mínimo privilegio)
 ├── docs/                    ← arquitectura, guion de la demo, evidencia
 ├── n8n/                     ← versión 1 (Google Sheets + OpenAI), reemplazada por workflows/07 y 08
 └── data/                    ← declaración de datos sintéticos (los de la demo se generan en Moodle y Postgres)

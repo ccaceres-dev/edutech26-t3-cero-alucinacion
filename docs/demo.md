@@ -13,7 +13,7 @@
    | Anderson | `tutor9a`: Andrea, tutora de 9no A | `/soy dece`: Paola, DECE (si se muestra la alerta en Telegram) |
 
    La alerta del DECE también se ve en el panel, así que no hace falta un tercer celular.
-3. Reiniciar el estado: `bash tools/reset-demo.sh` (Mateo vuelve a tener 3 faltas sin justificar).
+3. Reiniciar el estado: `bash src/reset-demo.sh` (Mateo vuelve a tener 3 faltas sin justificar).
 4. Pestañas abiertas:
    - Panel DECE: http://localhost:5679/webhook/panel/dece
    - Panel secretaría: http://localhost:5679/webhook/panel/secretaria

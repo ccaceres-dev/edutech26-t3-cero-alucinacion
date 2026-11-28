@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "seed": "node tools/seed-moodle.js"
+    "seed": "node src/seed-moodle.js"
   },
   "engines": { "node": ">=24" }
 }

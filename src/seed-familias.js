@@ -1,5 +1,5 @@
 // Representantes sintéticos (uno por alumno; rep01 tiene además a un segundo hijo).
-// Uso: node tools/seed-familias.js | docker exec -i pulse-db psql -q -U pulse -d pulse
+// Uso: node src/seed-familias.js | docker exec -i pulse-db psql -q -U pulse -d pulse
 // SOLO DATOS SINTÉTICOS.
 import { moodle } from './moodle.js';
 

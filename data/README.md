@@ -13,15 +13,15 @@ Los datos ya **no** están en CSV: se generan con scripts y se cargan en Moodle 
 
 | Dónde | Qué | Lo genera |
 |---|---|---|
-| **Moodle** | Curso `9A-2026`, 30 alumnos (`est01`–`est30`), tutora `tutor9a` (Andrea), DECE `dece` (Paola) y 10 días de asistencia | [`tools/seed-moodle.js`](../tools/seed-moodle.js) |
-| **Postgres `pulse` · `representantes`** | `rep01`–`rep30`, uno por alumno; `rep01` tiene además un segundo hijo (para probar "¿de cuál de tus hijos?") | [`tools/seed-familias.js`](../tools/seed-familias.js) |
-| **Postgres `pulse` · `checkins`** | Check-ins de voz de los últimos días (ánimo, nivel de inglés) | [`tools/seed-checkins.js`](../tools/seed-checkins.js) |
-| **Casos de voz de prueba** | `sofia-triste.json` (ánimo bajo), `lucas-rojo.json` (frase de riesgo → 🔴) | [`tools/demo/`](../tools/demo) |
+| **Moodle** | Curso `9A-2026`, 30 alumnos (`est01`–`est30`), tutora `tutor9a` (Andrea), DECE `dece` (Paola) y 10 días de asistencia | [`src/seed-moodle.js`](../src/seed-moodle.js) |
+| **Postgres `pulse` · `representantes`** | `rep01`–`rep30`, uno por alumno; `rep01` tiene además un segundo hijo (para probar "¿de cuál de tus hijos?") | [`src/seed-familias.js`](../src/seed-familias.js) |
+| **Postgres `pulse` · `checkins`** | Check-ins de voz de los últimos días (ánimo, nivel de inglés) | [`src/seed-checkins.js`](../src/seed-checkins.js) |
+| **Casos de voz de prueba** | `sofia-triste.json` (ánimo bajo), `lucas-rojo.json` (frase de riesgo → 🔴) | [`src/demo/`](../src/demo) |
 
 **Caso principal de la demo:** Mateo Ruiz (`est07`, representante `rep07`, Lucía Ruiz) tiene
 3 faltas seguidas sin justificar y el ánimo a la baja, lo que dispara una alerta 🟡.
 
-Para dejar todo en su estado inicial: `bash tools/reset-demo.sh`.
+Para dejar todo en su estado inicial: `bash src/reset-demo.sh`.
 
 ## Qué se guarda y qué no
 

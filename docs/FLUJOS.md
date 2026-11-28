@@ -130,19 +130,19 @@ Las dos propuestas del equipo trabajan sobre **lo mismo: las faltas en Moodle**.
 | **Postgres `pulse`** | `representantes` (`rep01`–`rep30`; `rep01` tiene 2 hijos), `solicitudes`, `checkins`, `alertas`, `telegram_vinculos`, `telegram_dece` |
 | Caso demo | **Mateo Ruiz** (`est07`, mamá `rep07`): 3 faltas sin justificar (25–27/11) + ánimo bajando → 🟡 |
 
-`bash tools/reset-demo.sh` deja todo como al inicio. Los vínculos de Telegram se conservan.
+`bash src/reset-demo.sh` deja todo como al inicio. Los vínculos de Telegram se conservan.
 
 ## Cómo levantarlo
 
 ```bash
 bash setup.sh                                    # Moodle + Attendance + API + token en .env
-set -a; . ./.env; set +a; node tools/seed-moodle.js  # curso, alumnos y asistencia
-bash tools/importar.sh                           # importa y publica los 8 flujos
-bash tools/reset-demo.sh                         # representantes, check-ins y estado inicial
+set -a; . ./.env; set +a; node src/seed-moodle.js  # curso, alumnos y asistencia
+bash src/importar.sh                           # importa y publica los 8 flujos
+bash src/reset-demo.sh                         # representantes, check-ins y estado inicial
 ```
 
 En `.env` agregar `OPENAI_API_KEY` y `TELEGRAM_BOT_TOKEN`, y luego `docker compose up -d n8n`.
-Los JSON de `workflows/` se generan con `tools/build-workflows.js`: **se editan ahí, no a mano**.
+Los JSON de `workflows/` se generan con `src/build-workflows.js`: **se editan ahí, no a mano**.
 
 ---
 

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Importa la credencial de Postgres y TODOS los flujos en n8n, los publica y reinicia n8n.
-# Uso: bash tools/importar.sh
+# Uso: bash src/importar.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export MSYS_NO_PATHCONV=1
 
-node tools/build-workflows.js
+node src/build-workflows.js
 
 # El conector 01 se escribió a mano: le damos id fijo al importarlo
 node -e "const f='workflows/01-conector-moodle-asistencia.json';const j=require('./'+f);j.id='pulse01wf0000000';require('fs').writeFileSync(f,JSON.stringify(j,null,2)+'\n')"

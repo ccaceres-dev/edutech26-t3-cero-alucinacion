@@ -41,7 +41,7 @@ if ! docker exec pulse-moodle test -f "$MODDIR/attendance/version.php"; then
 fi
 
 echo "==> Activando web services y generando token"
-docker cp moodle/bootstrap.php pulse-moodle:/tmp/bootstrap.php
+docker cp src/moodle/bootstrap.php pulse-moodle:/tmp/bootstrap.php
 TOKEN_LINE=$(docker exec pulse-moodle php /tmp/bootstrap.php | grep '^MOODLE_TOKEN=')
 # No pisar las claves que ya estén en .env (OPENAI_API_KEY, TELEGRAM_BOT_TOKEN...)
 [ -f .env ] || cp .env.example .env
@@ -61,4 +61,4 @@ echo "  Moodle  http://localhost:8081   (admin / Pulse-Demo-2026!)"
 echo "  n8n     http://localhost:5679"
 echo
 echo "Siguiente paso (datos sintéticos):"
-echo "  set -a; . ./.env; set +a; node tools/seed-moodle.js"
+echo "  set -a; . ./.env; set +a; node src/seed-moodle.js"

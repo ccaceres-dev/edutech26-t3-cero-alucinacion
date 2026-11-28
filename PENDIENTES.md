@@ -31,7 +31,7 @@ Encima: alertas al DECE (ya estaban). Valor agregado: speaking en inglés.
    | Carlos | `rep07` (Lucía Ruiz, mamá de **Mateo**) | `/soy est01` (Sofía, inglés) |
    | Anderson | `tutor9a` (Andrea, tutora de 9no A) | `/soy dece` (Paola, DECE) |
 3. **Probar con IA real**: como rep07, mandar *"Mateo faltó miércoles, jueves y viernes por gripe"* + una foto de un certificado **inventado**.
-4. **Reiniciar la demo** antes de cada ensayo: `bash tools/reset-demo.sh`.
+4. **Reiniciar la demo** antes de cada ensayo: `bash src/reset-demo.sh`.
 5. **Repo**: revisar y mezclar la rama `unificacion-ventanilla-moodle-dece` a `main`.
 
 ## 🎬 Demo (3 min)

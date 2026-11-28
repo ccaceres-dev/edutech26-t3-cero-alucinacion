@@ -1,7 +1,7 @@
 // Crea en Moodle un curso de demo con 30 alumnos SINTÉTICOS y 10 días de asistencia.
 // Usa solo la API pública de Moodle (web services), igual que lo haría el colegio.
 //
-// Uso:  MOODLE_TOKEN=xxxx node tools/seed-moodle.js
+// Uso:  MOODLE_TOKEN=xxxx node src/seed-moodle.js
 //
 // Casos que deja preparados para la demo:
 //   est07 "Mateo Ruiz"      -> faltó los 3 últimos días sin justificar (señal para el motor de riesgo)

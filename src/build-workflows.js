@@ -1,5 +1,5 @@
 // Genera los flujos de n8n de Eight Pulse en workflows/*.json
-// Uso: node tools/build-workflows.js
+// Uso: node src/build-workflows.js
 // Los JSON se generan desde aquí: no editarlos a mano.
 
 import { writeFileSync } from 'node:fs';
