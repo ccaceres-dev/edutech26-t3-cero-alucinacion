@@ -2,7 +2,7 @@
   "name": "05 · Detector de faltas → aviso a la familia + DECE",
   "nodes": [
     {
-      "id": "n91",
+      "id": "n92",
       "name": "Cada minuto (Moodle)",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
@@ -22,7 +22,7 @@
       ]
     },
     {
-      "id": "n92",
+      "id": "n93",
       "name": "POST /webhook/barrido",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -39,7 +39,7 @@
       "webhookId": "eight-pulse-barrido"
     },
     {
-      "id": "n93",
+      "id": "n94",
       "name": "Moodle: faltas del curso (conector 01)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -55,7 +55,7 @@
       ]
     },
     {
-      "id": "n94",
+      "id": "n95",
       "name": "Representantes con Telegram",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -77,7 +77,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "n95",
+      "id": "n96",
       "name": "Faltas ya notificadas",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -100,7 +100,7 @@
       "executeOnce": true
     },
     {
-      "id": "n96",
+      "id": "n97",
       "name": "Avisos nuevos a familias",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -113,7 +113,7 @@
       ]
     },
     {
-      "id": "n97",
+      "id": "n98",
       "name": "Telegram: avisar a la familia",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -134,7 +134,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n98",
+      "id": "n99",
       "name": "¿Se envió?",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -147,7 +147,7 @@
       ]
     },
     {
-      "id": "n99",
+      "id": "n100",
       "name": "Registrar avisos",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -170,7 +170,7 @@
       }
     },
     {
-      "id": "n100",
+      "id": "n101",
       "name": "Alumnos con faltas",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -183,7 +183,7 @@
       ]
     },
     {
-      "id": "n101",
+      "id": "n102",
       "name": "Evaluar riesgo (03)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -201,7 +201,7 @@
       ]
     },
     {
-      "id": "n102",
+      "id": "n103",
       "name": "Resumen",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,

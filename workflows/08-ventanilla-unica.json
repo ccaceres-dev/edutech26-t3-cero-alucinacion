@@ -2,7 +2,7 @@
   "name": "08 · Ventanilla Única: justificación de faltas → Moodle",
   "nodes": [
     {
-      "id": "n56",
+      "id": "n57",
       "name": "POST /webhook/ventanilla",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -19,7 +19,7 @@
       "webhookId": "eight-pulse-ventanilla"
     },
     {
-      "id": "n57",
+      "id": "n58",
       "name": "Hijos del representante",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -43,7 +43,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "n58",
+      "id": "n59",
       "name": "Moodle: faltas del curso (conector 01)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -59,7 +59,7 @@
       ]
     },
     {
-      "id": "n59",
+      "id": "n60",
       "name": "¿Trae foto?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -93,7 +93,7 @@
       ]
     },
     {
-      "id": "n60",
+      "id": "n61",
       "name": "Telegram: ubicar foto",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -109,7 +109,7 @@
       ]
     },
     {
-      "id": "n61",
+      "id": "n62",
       "name": "Telegram: descargar foto",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -130,7 +130,7 @@
       ]
     },
     {
-      "id": "n62",
+      "id": "n63",
       "name": "Foto a base64 (no se guarda)",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -143,7 +143,7 @@
       ]
     },
     {
-      "id": "n63",
+      "id": "n64",
       "name": "Preparar extracción",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -156,7 +156,7 @@
       ]
     },
     {
-      "id": "n64",
+      "id": "n65",
       "name": "¿Usar OpenAI?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -190,7 +190,7 @@
       ]
     },
     {
-      "id": "n65",
+      "id": "n66",
       "name": "OpenAI: extraer datos",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -220,7 +220,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n66",
+      "id": "n67",
       "name": "¿Falló el principal?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -254,7 +254,7 @@
       ]
     },
     {
-      "id": "n67",
+      "id": "n68",
       "name": "OpenAI: respaldo",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -284,7 +284,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n68",
+      "id": "n69",
       "name": "Validar solicitud (cero alucinación)",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -297,7 +297,7 @@
       ]
     },
     {
-      "id": "n69",
+      "id": "n70",
       "name": "¿Crear solicitud?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -331,7 +331,7 @@
       ]
     },
     {
-      "id": "n70",
+      "id": "n71",
       "name": "Guardar solicitud",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -354,7 +354,7 @@
       }
     },
     {
-      "id": "n71",
+      "id": "n72",
       "name": "Tutores (Telegram)",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -376,7 +376,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "n72",
+      "id": "n73",
       "name": "Mensajes: representante y tutor",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -389,7 +389,7 @@
       ]
     },
     {
-      "id": "n73",
+      "id": "n74",
       "name": "Mensaje al representante",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -402,7 +402,7 @@
       ]
     },
     {
-      "id": "n74",
+      "id": "n75",
       "name": "Telegram: enviar",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -423,7 +423,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n75",
+      "id": "n76",
       "name": "Resultado",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -436,7 +436,7 @@
       ]
     },
     {
-      "id": "n76",
+      "id": "n77",
       "name": "POST /webhook/ventanilla/decision",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -453,7 +453,7 @@
       "webhookId": "eight-pulse-ventanilla-decision"
     },
     {
-      "id": "n77",
+      "id": "n78",
       "name": "Leer decisión",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -466,7 +466,7 @@
       ]
     },
     {
-      "id": "n78",
+      "id": "n79",
       "name": "Solicitud + tutor",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -490,7 +490,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "n79",
+      "id": "n80",
       "name": "Validar decisión",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -503,7 +503,7 @@
       ]
     },
     {
-      "id": "n80",
+      "id": "n81",
       "name": "¿Decisión válida?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -537,7 +537,7 @@
       ]
     },
     {
-      "id": "n81",
+      "id": "n82",
       "name": "Aviso al tutor",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -550,7 +550,7 @@
       ]
     },
     {
-      "id": "n82",
+      "id": "n83",
       "name": "¿Aprobar?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -584,7 +584,7 @@
       ]
     },
     {
-      "id": "n83",
+      "id": "n84",
       "name": "Una falta por item",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -597,7 +597,7 @@
       ]
     },
     {
-      "id": "n84",
+      "id": "n85",
       "name": "Moodle: marcar falta como justificada (E)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -656,7 +656,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n85",
+      "id": "n86",
       "name": "¿Moodle OK?",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -669,7 +669,7 @@
       ]
     },
     {
-      "id": "n86",
+      "id": "n87",
       "name": "Actualizar solicitud",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -692,7 +692,7 @@
       }
     },
     {
-      "id": "n87",
+      "id": "n88",
       "name": "Notificar a todos",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -705,7 +705,7 @@
       ]
     },
     {
-      "id": "n88",
+      "id": "n89",
       "name": "Telegram: avisos de la decisión",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -726,7 +726,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n90",
+      "id": "n91",
       "name": "Re-evaluar riesgo (03)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -748,7 +748,7 @@
       "executeOnce": true
     },
     {
-      "id": "n89",
+      "id": "n90",
       "name": "Resultado de la decisión",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,

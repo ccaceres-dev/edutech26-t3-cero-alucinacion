@@ -194,3 +194,12 @@ Segundo bot de Telegram, **independiente del bot de avisos**: la familia **pregu
   ```
 - **Código de demo**: con `DEMO_CODIGO=301069` en `.env`, la familia escribe `rep07` (o abre su enlace) y luego **301069**; se salta el paso del teléfono. Vacío = verificación real (teléfono + código de un solo uso con `src/emitir-codigo.sh`).
 - Ejemplos: *"¿Cómo va Mateo en sus notas?"* · *"¿Qué tareas tiene pendientes y para cuándo?"* · *"¿Cómo le fue esta semana?"*
+
+### Un solo bot (attendance) para todo
+
+Desde esta rama, **las consultas viven en el mismo bot de avisos** (@attendance_eight_academy_bot):
+
+- El representante se identifica con su **enlace personal secreto** (ficha de secretaría): eso es su verificación.
+- **Foto o PDF** → Ventanilla (08), como siempre.
+- **Texto** → el flujo 10 lo clasifica: si es una **pregunta** (notas, tareas, asistencia, %, justificaciones, bienestar) responde con datos de Moodle; si es una **justificación** ("faltó por gripe"), la pasa a la Ventanilla (08).
+- El bot de consultas aparte (09) queda **apagado** (sin `TELEGRAM_CONSULTAS_TOKEN`); el código queda por si se quiere separar en el futuro.

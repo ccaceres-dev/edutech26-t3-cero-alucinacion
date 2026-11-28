@@ -167,7 +167,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "parameters": {
-        "jsCode": "const m = $('Leer mensaje').first().json;\nconst v = $json.rol ? $json : null;\nconst t = m.texto;\nconst base = { chat_id: m.chat_id, quien: m.quien, moodle_userid: v?.moodle_userid, nombre: v?.nombre, rol: v?.rol, usuario: v?.usuario };\nconst r = (accion, extra = {}) => [{ json: { ...base, accion, ...extra } }];\nconst primer = s => String(s || '').split(' ')[0];\n\nif (m.callback) return r('decision');\nif (/^\\/dece\\b/i.test(t)) return r('dece');\n\n// \"/start rep07\", \"/soy tutor9a\" o, si aún no está vinculado, solo \"est01\"\nconst u = t.match(/^\\/(?:start|soy)\\s+(\\S+)/i)?.[1] || (!v && /^[a-z0-9._-]{3,30}$/i.test(t) ? t : null);\nif (u) return r('vincular', { usuario: u.toLowerCase() });\n\nif (!v) return r('responder', { respuesta:\n  '👋 ¡Hola! Soy la Ventanilla Única de Eight Academy.\\n\\nPara empezar, escríbeme tu usuario:\\n• Representante: rep + número (ej. rep07)\\n• Tutor/a: tu usuario de Moodle (ej. tutor9a)' });\n\nif (v.rol === 'representante') {\n  if ((t && !t.startsWith('/')) || m.foto) return r('ventanilla', { texto: t, foto: m.foto });\n  return r('responder', { respuesta: '👋 Hola, ' + primer(v.nombre) + '.\\nPara justificar una falta, cuéntame qué pasó. Por ejemplo:\\n\"Mateo faltó el miércoles y jueves por gripe\"\\n\\nSi tienes certificado médico, envíame la foto con el mensaje.' });\n}\nif (v.rol === 'tutor') return r('responder', { respuesta: '👩‍🏫 Aquí te llegarán las justificaciones de tu curso con los botones Aprobar / Rechazar.\\nPanel: http://localhost:5679/webhook/panel/secretaria' });\nreturn r('responder', { respuesta: '🧭 Aquí recibirás las alertas del DECE por faltas reiteradas o límite de faltas.\\nPanel: http://localhost:5679/webhook/panel/dece' });"
+        "jsCode": "const m = $('Leer mensaje').first().json;\nconst v = $json.rol ? $json : null;\nconst t = m.texto;\nconst base = { chat_id: m.chat_id, quien: m.quien, moodle_userid: v?.moodle_userid, nombre: v?.nombre, rol: v?.rol, usuario: v?.usuario };\nconst r = (accion, extra = {}) => [{ json: { ...base, accion, ...extra } }];\nconst primer = s => String(s || '').split(' ')[0];\n\nif (m.callback) return r('decision');\nif (/^\\/dece\\b/i.test(t)) return r('dece');\n\n// \"/start rep07\", \"/soy tutor9a\" o, si aún no está vinculado, solo \"est01\"\nconst u = t.match(/^\\/(?:start|soy)\\s+(\\S+)/i)?.[1] || (!v && /^[a-z0-9._-]{3,30}$/i.test(t) ? t : null);\nif (u) return r('vincular', { usuario: u.toLowerCase() });\n\nif (!v) return r('responder', { respuesta:\n  '👋 ¡Hola! Soy la Ventanilla Única de Eight Academy.\\n\\nPara empezar, escríbeme tu usuario:\\n• Representante: rep + número (ej. rep07)\\n• Tutor/a: tu usuario de Moodle (ej. tutor9a)' });\n\nif (v.rol === 'representante') {\n  if (m.foto) return r('ventanilla', { texto: t, foto: m.foto });          // certificado → Ventanilla (08)\n  if (t && !t.startsWith('/')) return r('consulta', { texto: t });         // texto → 10 decide: pregunta o justificación\n  return r('responder', { respuesta: '👋 Hola, ' + primer(v.nombre) + '.\\nPuedes preguntarme por sus notas, tareas o asistencia (ej. \"¿Cómo va Mateo en sus notas?\").\\nPara justificar una falta, cuéntame qué pasó. Por ejemplo:\\n\"Mateo faltó el miércoles y jueves por gripe\"\\n\\nSi tienes certificado médico, envíame la foto con el mensaje.' });\n}\nif (v.rol === 'tutor') return r('responder', { respuesta: '👩‍🏫 Aquí te llegarán las justificaciones de tu curso con los botones Aprobar / Rechazar.\\nPanel: http://localhost:5679/webhook/panel/secretaria' });\nreturn r('responder', { respuesta: '🧭 Aquí recibirás las alertas del DECE por faltas reiteradas o límite de faltas.\\nPanel: http://localhost:5679/webhook/panel/dece' });"
       },
       "position": [
         960,
@@ -181,8 +181,8 @@
       "typeVersion": 3.2,
       "parameters": {
         "mode": "expression",
-        "numberOutputs": 5,
-        "output": "={{ ({ dece: 0, vincular: 1, ventanilla: 2, decision: 3 })[$json.accion] ?? 4 }}",
+        "numberOutputs": 6,
+        "output": "={{ ({ dece: 0, vincular: 1, ventanilla: 2, decision: 3, consulta: 5 })[$json.accion] ?? 4 }}",
         "options": {}
       },
       "position": [
@@ -400,7 +400,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n49",
+      "id": "n50",
       "name": "Ventanilla: decisión del tutor (08)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -421,7 +421,37 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n50",
+      "id": "n49",
+      "name": "Consulta de la familia (10)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/consulta",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $json.chat_id, texto: $json.texto }) }}",
+        "options": {
+          "timeout": 120000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-pulse-interno",
+              "value": "={{ $env.PULSE_INTERNAL_TOKEN || \"\" }}"
+            }
+          ]
+        }
+      },
+      "position": [
+        1440,
+        720
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n51",
       "name": "Armar mensaje",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -434,7 +464,7 @@
       ]
     },
     {
-      "id": "n51",
+      "id": "n52",
       "name": "Telegram: responder",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -455,7 +485,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n52",
+      "id": "n53",
       "name": "POST /webhook/telegram/dece",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -472,7 +502,7 @@
       "webhookId": "eight-pulse-telegram-dece"
     },
     {
-      "id": "n53",
+      "id": "n54",
       "name": "Chats del DECE",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -493,7 +523,7 @@
       }
     },
     {
-      "id": "n54",
+      "id": "n55",
       "name": "Alerta para cada chat",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -506,7 +536,7 @@
       ]
     },
     {
-      "id": "n55",
+      "id": "n56",
       "name": "Telegram: alerta al DECE",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -660,6 +690,13 @@
         [
           {
             "node": "Armar mensaje",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Consulta de la familia (10)",
             "type": "main",
             "index": 0
           }

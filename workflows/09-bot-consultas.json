@@ -2,7 +2,7 @@
   "name": "09 · Bot de consultas (Telegram, bot aparte)",
   "nodes": [
     {
-      "id": "n103",
+      "id": "n104",
       "name": "Cada 3 segundos",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
@@ -22,7 +22,7 @@
       ]
     },
     {
-      "id": "n104",
+      "id": "n105",
       "name": "¿Bot configurado? + offset",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -35,7 +35,7 @@
       ]
     },
     {
-      "id": "n105",
+      "id": "n106",
       "name": "Telegram: mensajes nuevos",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -51,7 +51,7 @@
       ]
     },
     {
-      "id": "n106",
+      "id": "n107",
       "name": "Guardar offset + separar",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -64,7 +64,7 @@
       ]
     },
     {
-      "id": "n107",
+      "id": "n108",
       "name": "Procesar update",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -85,7 +85,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n108",
+      "id": "n109",
       "name": "POST /webhook/consultas/telegram",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -102,7 +102,7 @@
       "webhookId": "eight-pulse-consultas-telegram"
     },
     {
-      "id": "n109",
+      "id": "n110",
       "name": "¿Ya procesado?",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -125,7 +125,7 @@
       }
     },
     {
-      "id": "n110",
+      "id": "n111",
       "name": "Leer mensaje",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -138,7 +138,7 @@
       ]
     },
     {
-      "id": "n111",
+      "id": "n112",
       "name": "¿Quién es? (consultas)",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -162,7 +162,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "n112",
+      "id": "n113",
       "name": "Decidir",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -175,7 +175,7 @@
       ]
     },
     {
-      "id": "n113",
+      "id": "n114",
       "name": "¿Qué hacer?",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
@@ -191,7 +191,7 @@
       ]
     },
     {
-      "id": "n114",
+      "id": "n115",
       "name": "Registrar representante",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -215,7 +215,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "n115",
+      "id": "n116",
       "name": "Mensaje de registro",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -228,7 +228,7 @@
       ]
     },
     {
-      "id": "n116",
+      "id": "n117",
       "name": "Verificación (10)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -258,7 +258,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n117",
+      "id": "n118",
       "name": "Consulta (10)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -288,7 +288,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n118",
+      "id": "n119",
       "name": "Armar mensaje",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -301,7 +301,7 @@
       ]
     },
     {
-      "id": "n119",
+      "id": "n120",
       "name": "Telegram: responder",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,

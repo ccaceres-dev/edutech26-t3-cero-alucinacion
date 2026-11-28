@@ -547,16 +547,17 @@ if (!v) return r('responder', { respuesta:
   '👋 ¡Hola! Soy la Ventanilla Única de Eight Academy.\\n\\nPara empezar, escríbeme tu usuario:\\n• Representante: rep + número (ej. rep07)\\n• Tutor/a: tu usuario de Moodle (ej. tutor9a)' });
 
 if (v.rol === 'representante') {
-  if ((t && !t.startsWith('/')) || m.foto) return r('ventanilla', { texto: t, foto: m.foto });
-  return r('responder', { respuesta: '👋 Hola, ' + primer(v.nombre) + '.\\nPara justificar una falta, cuéntame qué pasó. Por ejemplo:\\n"Mateo faltó el miércoles y jueves por gripe"\\n\\nSi tienes certificado médico, envíame la foto con el mensaje.' });
+  if (m.foto) return r('ventanilla', { texto: t, foto: m.foto });          // certificado → Ventanilla (08)
+  if (t && !t.startsWith('/')) return r('consulta', { texto: t });         // texto → 10 decide: pregunta o justificación
+  return r('responder', { respuesta: '👋 Hola, ' + primer(v.nombre) + '.\\nPuedes preguntarme por sus notas, tareas o asistencia (ej. "¿Cómo va Mateo en sus notas?").\\nPara justificar una falta, cuéntame qué pasó. Por ejemplo:\\n"Mateo faltó el miércoles y jueves por gripe"\\n\\nSi tienes certificado médico, envíame la foto con el mensaje.' });
 }
 if (v.rol === 'tutor') return r('responder', { respuesta: '👩‍🏫 Aquí te llegarán las justificaciones de tu curso con los botones Aprobar / Rechazar.\\nPanel: http://localhost:5679/webhook/panel/secretaria' });
 return r('responder', { respuesta: '🧭 Aquí recibirás las alertas del DECE por faltas reiteradas o límite de faltas.\\nPanel: http://localhost:5679/webhook/panel/dece' });
 `);
 
-  // 0 dece · 1 vincular · 2 ventanilla · 3 decisión · 4 responder
-  const ruta = switchPor('¿Qué hacer?', 5,
-    "={{ ({ dece: 0, vincular: 1, ventanilla: 2, decision: 3 })[$json.accion] ?? 4 }}");
+  // 0 dece · 1 vincular · 2 ventanilla · 3 decisión · 4 responder · 5 consulta
+  const ruta = switchPor('¿Qué hacer?', 6,
+    "={{ ({ dece: 0, vincular: 1, ventanilla: 2, decision: 3, consulta: 5 })[$json.accion] ?? 4 }}");
 
   // DECE
   const guardarDece = sql('Registrar chat del DECE', `
@@ -622,6 +623,11 @@ ON CONFLICT (chat_id) DO NOTHING
     '={{ JSON.stringify({ chat_id: $json.chat_id, usuario: $json.usuario, nombre: $json.nombre, texto: $json.texto, foto: $json.foto }) }}',
     { options: { timeout: 120000 } });
   ventanilla.onError = 'continueRegularOutput';
+  // Consulta del representante (10): notas, tareas, asistencia… o, si es una justificación, la pasa a la Ventanilla
+  const consulta = httpJson('Consulta de la familia (10)', `${SELF}/consulta`,
+    '={{ JSON.stringify({ chat_id: $json.chat_id, texto: $json.texto }) }}',
+    { sendHeaders: true, headerParameters: { parameters: [{ name: 'x-pulse-interno', value: '={{ $env.PULSE_INTERNAL_TOKEN || "" }}' }] }, options: { timeout: 120000 } });
+  consulta.onError = 'continueRegularOutput';
   const decision = httpJson('Ventanilla: decisión del tutor (08)', `${SELF}/ventanilla/decision`,
     "={{ JSON.stringify($('POST /webhook/telegram').first().json.body) }}", { options: { timeout: 60000 } });
   decision.onError = 'continueRegularOutput';
@@ -647,14 +653,14 @@ return $input.all().filter(i => i.json.chat_id).map(i => ({ json: { metodo: 'sen
   const wf = workflow('07 · Bot de Telegram (representante, tutor, DECE)',
     [cada3s, offset, getUpdates, separarUpd, reenviar,
      wh, unaVez, leer, vinculo, decidir, ruta, guardarDece, msgDece, esRep, curso, usuarios, resVinculo, guardarVinculo, tomarResp,
-     ventanilla, decision, aMensaje, enviar,
+     ventanilla, decision, consulta, aMensaje, enviar,
      whDece, chatsDece, armarDece, enviarDece],
     [[cada3s, offset], [offset, getUpdates], [getUpdates, separarUpd], [separarUpd, reenviar],
      [wh, unaVez], [unaVez, leer], [leer, vinculo], [vinculo, decidir], [decidir, ruta],
      [ruta, guardarDece, 0], [guardarDece, msgDece], [msgDece, aMensaje],
      [ruta, esRep, 1], [esRep, curso], [curso, usuarios], [usuarios, resVinculo], [resVinculo, guardarVinculo],
      [guardarVinculo, tomarResp], [tomarResp, aMensaje],
-     [ruta, ventanilla, 2], [ruta, decision, 3], [ruta, aMensaje, 4],
+     [ruta, ventanilla, 2], [ruta, decision, 3], [ruta, aMensaje, 4], [ruta, consulta, 5],
      [aMensaje, enviar],
      [whDece, chatsDece], [chatsDece, armarDece], [armarDece, enviarDece]]);
   // El sondeo corre cada 3 s: no guardamos esas ejecuciones para no llenar el historial
@@ -1331,12 +1337,12 @@ if (!b.chat_id) throw new Error('Falta chat_id');
 return [{ json: { chat_id: b.chat_id, texto: String(b.texto || '').trim(), analisis: b.analisis || null } }];
 `);
   const autorizar = sql('¿Quién pregunta? (verificación y límite)', `
-SELECT v.usuario,
-  EXISTS (SELECT 1 FROM verificaciones x WHERE x.chat_id = v.chat_id AND x.usuario = v.usuario) AS verificado,
+-- La familia se identificó con su enlace personal secreto en el bot de avisos (07): eso es la verificación
+SELECT v.usuario, true AS verificado,
   (SELECT count(*) FROM consultas_log l WHERE l.chat_id = v.chat_id AND l.creado > now() - interval '1 hour'
      AND l.tipo NOT LIKE 'verificacion%')::int AS consultas_hora,
   (SELECT json_agg(json_build_object('id', r.moodle_userid, 'rep_nombre', r.nombre)) FROM representantes r WHERE r.usuario = v.usuario) AS hijos
-FROM consulta_vinculos v WHERE v.chat_id = $1
+FROM telegram_vinculos v WHERE v.chat_id = $1 AND v.rol = 'representante'
 `, '={{ [$json.chat_id] }}');
   autorizar.alwaysOutputData = true;
   const checkAut = code('Autorizar', `
@@ -1409,8 +1415,8 @@ else {
   if (msg && !msg.refusal && $json.choices[0].finish_reason === 'stop') { try { a = JSON.parse(msg.content || ''); } catch {} }
 }
 if (!a) return out('😕 No pude procesar tu mensaje en este momento. Intenta otra vez en unos minutos.', 'error_ia');
-if (a.tipo === 'justificacion') return out('📝 Para justificar una falta, respóndele al bot de avisos del colegio (@' + ($env.TELEGRAM_BOT_USERNAME || 'attendance_eight_academy_bot') +
-  '): ahí la tutora la aprueba y queda registrada en el sistema.', 'derivada_bot_avisos');
+if (a.tipo === 'justificacion') return [{ json: { accion: 'ventanilla', chat_id: p.chat_id, usuario: p.usuario, rep_nombre: p.rep_nombre, texto: p.texto,
+  log: { usuario: p.usuario, tipo: 'justificacion', resultado: 'derivada_ventanilla' } } }];
 const primeros = p.hijos.map(h => h.nombre.split(' ')[0]).join(' o ');
 
 // Solo cuentan las palabras que escribió el representante y solo se busca entre SUS hijos
@@ -1447,6 +1453,10 @@ return [{ json: { accion: 'datos', chat_id: p.chat_id, usuario: p.usuario, tipo:
   const rutaC = switchPor('¿Qué responder?', 3, "={{ ({ responder: 0, ventanilla: 1, datos: 2 })[$json.accion] }}");
 
   // Datos propios de la base, SIEMPRE filtrados por el alumno ya autorizado
+  const aVentanilla = httpJson('Ventanilla: es una justificación (08)', `${SELF}/ventanilla`,
+    '={{ JSON.stringify({ chat_id: $json.chat_id, usuario: $json.usuario, nombre: $json.rep_nombre, texto: $json.texto }) }}',
+    { options: { timeout: 120000 } });
+  aVentanilla.onError = 'continueRegularOutput';
   const academico = node('Moodle: notas y tareas (12)', 'n8n-nodes-base.httpRequest', 4.2, {
     url: `={{ '${SELF}/consulta/academico?alumno=' + $json.hijo.id }}`, options: { timeout: 30000 },
   }, { onError: 'continueRegularOutput' });
@@ -1519,7 +1529,7 @@ const respuesta = (BLOQUES[r.tipo] || BLOQUES.general).map(f => f()).join('\\n\\
 return [{ json: { chat_id: r.chat_id, respuesta, log: { usuario: r.usuario, moodle_userid: h.id, tipo: r.tipo, periodo: r.periodo, resultado: 'ok' } } }];
 `);
   const msgC = mensaje('Mensaje de la consulta');
-  const enviarC = telegramCallC('Telegram: respuesta de la consulta');
+  const enviarC = telegramCall('Telegram: respuesta de la consulta');   // un solo bot: attendance
   const logC = registrarLog('Log de la consulta', 'Mensaje de la consulta');
   const resultadoC = code('Resultado de la consulta', `
 let m = [];
@@ -1531,7 +1541,7 @@ return [{ json: { ok: true, respuesta: m[0]?.payload?.text || null, log: m[0]?.l
   save('10-consulta-padres.json', workflow('10 · Consulta de padres (bot de consultas): verificación + asistencia, % y novedades',
     [whV, leerV, estadoV, decidirV, rutaV, guardarTel, msgTel, intento, evaluar, okCodigo, completar, msgOk, msgV, enviarV, logV,
      whC, leerC, autorizar, checkAut, autorizado, asistencia, prepC, usarIA, iaPrincipal, falloIA, iaRespaldo, resolver, rutaC,
-     academico, novedades, responder, msgC, enviarC, logC, resultadoC],
+     aVentanilla, academico, novedades, responder, msgC, enviarC, logC, resultadoC],
     [[whV, leerV], [leerV, estadoV], [estadoV, decidirV], [decidirV, rutaV],
      [rutaV, msgV, 0], [rutaV, guardarTel, 1], [guardarTel, msgTel], [msgTel, msgV],
      [rutaV, intento, 2], [intento, evaluar], [evaluar, okCodigo], [okCodigo, completar, 0], [completar, msgOk], [msgOk, msgV], [okCodigo, msgV, 1],
@@ -1540,7 +1550,7 @@ return [{ json: { ok: true, respuesta: m[0]?.payload?.text || null, log: m[0]?.l
      [autorizado, asistencia, 0], [autorizado, msgC, 1],
      [asistencia, prepC], [prepC, usarIA], [usarIA, iaPrincipal, 0], [usarIA, resolver, 1],
      [iaPrincipal, falloIA], [falloIA, iaRespaldo, 0], [falloIA, resolver, 1], [iaRespaldo, resolver],
-     [resolver, rutaC], [rutaC, msgC, 0], [rutaC, academico, 2], [academico, novedades], [novedades, responder], [responder, msgC],
+     [resolver, rutaC], [rutaC, msgC, 0], [rutaC, aVentanilla, 1], [rutaC, academico, 2], [academico, novedades], [novedades, responder], [responder, msgC],
      [msgC, enviarC], [enviarC, logC], [logC, resultadoC]]));
 }
 

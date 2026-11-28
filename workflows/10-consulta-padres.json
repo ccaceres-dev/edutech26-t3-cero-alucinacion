@@ -2,7 +2,7 @@
   "name": "10 · Consulta de padres (bot de consultas): verificación + asistencia, % y novedades",
   "nodes": [
     {
-      "id": "n120",
+      "id": "n121",
       "name": "POST /webhook/consulta/verificar",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -19,7 +19,7 @@
       "webhookId": "eight-pulse-consulta-verificar"
     },
     {
-      "id": "n121",
+      "id": "n122",
       "name": "Leer verificación",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -32,7 +32,7 @@
       ]
     },
     {
-      "id": "n122",
+      "id": "n123",
       "name": "Estado del vínculo",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -56,7 +56,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "n123",
+      "id": "n124",
       "name": "Decidir verificación",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -69,7 +69,7 @@
       ]
     },
     {
-      "id": "n124",
+      "id": "n125",
       "name": "¿Qué paso?",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
@@ -85,7 +85,7 @@
       ]
     },
     {
-      "id": "n125",
+      "id": "n126",
       "name": "Guardar teléfono verificado",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -108,7 +108,7 @@
       }
     },
     {
-      "id": "n126",
+      "id": "n127",
       "name": "Pedir código",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -121,7 +121,7 @@
       ]
     },
     {
-      "id": "n127",
+      "id": "n128",
       "name": "Intento de código",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -145,7 +145,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "n128",
+      "id": "n129",
       "name": "Evaluar código",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -158,7 +158,7 @@
       ]
     },
     {
-      "id": "n129",
+      "id": "n130",
       "name": "¿Código correcto?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -192,7 +192,7 @@
       ]
     },
     {
-      "id": "n130",
+      "id": "n131",
       "name": "Completar verificación",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -215,7 +215,7 @@
       }
     },
     {
-      "id": "n131",
+      "id": "n132",
       "name": "Bienvenida verificada",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -228,7 +228,7 @@
       ]
     },
     {
-      "id": "n132",
+      "id": "n133",
       "name": "Mensaje de verificación",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -241,7 +241,7 @@
       ]
     },
     {
-      "id": "n133",
+      "id": "n134",
       "name": "Telegram: verificación",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -262,7 +262,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n134",
+      "id": "n135",
       "name": "Log de verificación",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -285,7 +285,7 @@
       }
     },
     {
-      "id": "n135",
+      "id": "n136",
       "name": "POST /webhook/consulta",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -302,7 +302,7 @@
       "webhookId": "eight-pulse-consulta"
     },
     {
-      "id": "n136",
+      "id": "n137",
       "name": "Leer consulta",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -315,13 +315,13 @@
       ]
     },
     {
-      "id": "n137",
+      "id": "n138",
       "name": "¿Quién pregunta? (verificación y límite)",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
       "parameters": {
         "operation": "executeQuery",
-        "query": "SELECT v.usuario,\n  EXISTS (SELECT 1 FROM verificaciones x WHERE x.chat_id = v.chat_id AND x.usuario = v.usuario) AS verificado,\n  (SELECT count(*) FROM consultas_log l WHERE l.chat_id = v.chat_id AND l.creado > now() - interval '1 hour'\n     AND l.tipo NOT LIKE 'verificacion%')::int AS consultas_hora,\n  (SELECT json_agg(json_build_object('id', r.moodle_userid, 'rep_nombre', r.nombre)) FROM representantes r WHERE r.usuario = v.usuario) AS hijos\nFROM consulta_vinculos v WHERE v.chat_id = $1",
+        "query": "-- La familia se identificó con su enlace personal secreto en el bot de avisos (07): eso es la verificación\nSELECT v.usuario, true AS verificado,\n  (SELECT count(*) FROM consultas_log l WHERE l.chat_id = v.chat_id AND l.creado > now() - interval '1 hour'\n     AND l.tipo NOT LIKE 'verificacion%')::int AS consultas_hora,\n  (SELECT json_agg(json_build_object('id', r.moodle_userid, 'rep_nombre', r.nombre)) FROM representantes r WHERE r.usuario = v.usuario) AS hijos\nFROM telegram_vinculos v WHERE v.chat_id = $1 AND v.rol = 'representante'",
         "options": {
           "queryReplacement": "={{ [$json.chat_id] }}"
         }
@@ -339,7 +339,7 @@
       "alwaysOutputData": true
     },
     {
-      "id": "n138",
+      "id": "n139",
       "name": "Autorizar",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -352,7 +352,7 @@
       ]
     },
     {
-      "id": "n139",
+      "id": "n140",
       "name": "¿Autorizado?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -386,7 +386,7 @@
       ]
     },
     {
-      "id": "n140",
+      "id": "n141",
       "name": "Moodle: asistencia (conector 01)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -402,7 +402,7 @@
       ]
     },
     {
-      "id": "n141",
+      "id": "n142",
       "name": "Preparar clasificación",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -415,7 +415,7 @@
       ]
     },
     {
-      "id": "n142",
+      "id": "n143",
       "name": "¿Usar OpenAI?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -449,7 +449,7 @@
       ]
     },
     {
-      "id": "n143",
+      "id": "n144",
       "name": "OpenAI: clasificar consulta",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -479,7 +479,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n144",
+      "id": "n145",
       "name": "¿Falló el principal?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -513,7 +513,7 @@
       ]
     },
     {
-      "id": "n145",
+      "id": "n146",
       "name": "OpenAI: respaldo",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -543,12 +543,12 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n146",
+      "id": "n147",
       "name": "Resolver hijo (solo sus representados)",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "parameters": {
-        "jsCode": "const p = $('Preparar clasificación').first().json;\nconst out = (respuesta, resultado, extra = {}) => [{ json: { accion: 'responder', chat_id: p.chat_id, respuesta, ...extra,\n  log: { usuario: p.usuario, tipo: 'consulta', resultado } } }];\nlet a = null;\nif (p.modo === 'simulado') a = p.analisis;\nelse {\n  const msg = $json.choices?.[0]?.message;\n  if (msg && !msg.refusal && $json.choices[0].finish_reason === 'stop') { try { a = JSON.parse(msg.content || ''); } catch {} }\n}\nif (!a) return out('😕 No pude procesar tu mensaje en este momento. Intenta otra vez en unos minutos.', 'error_ia');\nif (a.tipo === 'justificacion') return out('📝 Para justificar una falta, respóndele al bot de avisos del colegio (@' + ($env.TELEGRAM_BOT_USERNAME || 'attendance_eight_academy_bot') +\n  '): ahí la tutora la aprueba y queda registrada en el sistema.', 'derivada_bot_avisos');\nconst primeros = p.hijos.map(h => h.nombre.split(' ')[0]).join(' o ');\n\n// Solo cuentan las palabras que escribió el representante y solo se busca entre SUS hijos\nconst norm = s => String(s || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[^a-z\\s]/g, ' ').trim();\nconst escrito = new Set(norm(p.texto).split(/\\s+/));\nconst pedido = p.modo === 'simulado' ? norm(a.hijo) : norm(a.hijo).split(/\\s+/).filter(w => escrito.has(w)).join(' ');\nlet hijo = null;\nif (pedido) {\n  const t = pedido.split(/\\s+/);\n  const m = p.hijos.filter(h => { const w = norm(h.nombre).split(/\\s+/); return t.every(x => w.some(y => y.startsWith(x))); });\n  if (m.length !== 1) return out('🔒 Solo puedo darte información de tus representados: ' + p.hijos.map(h => h.nombre.split(' ')[0]).join(', ') + '.', 'otro_alumno');\n  hijo = m[0];\n}\n// El nombre (si lo hay) ya se validó: recién ahora se atiende el saludo u otra cosa\nif (a.tipo === 'otro') return out('👋 Puedo contarte cómo va ' + primeros + ': notas, tareas pendientes con sus fechas, asistencia de la semana, porcentaje de asistencia, estado de justificaciones y bienestar.\\nEjemplo: \"¿Cómo le fue a ' + p.hijos[0].nombre.split(' ')[0] + ' esta semana?\"\\n\\nPara justificar una falta, cuéntame qué pasó (ej. \"faltó el lunes por gripe\").', 'ayuda');\nif (!hijo) {\n  if (p.hijos.length !== 1) return out('¿De quién quieres saber: ' + primeros + '?', 'pregunta_hijo');\n  hijo = p.hijos[0];\n}\n\n// Periodo (America/Guayaquil): semana de lunes a domingo\nconst hoy = new Date(Date.now() - 5 * 3600e3); hoy.setUTCHours(12, 0, 0, 0);\nconst lunes = new Date(hoy); lunes.setUTCDate(hoy.getUTCDate() - ((hoy.getUTCDay() + 6) % 7));\nconst iso = x => x.toISOString().slice(0, 10);\nconst mas = (x, n) => { const y = new Date(x); y.setUTCDate(y.getUTCDate() + n); return y; };\nlet desde, hasta;\nif (a.periodo === 'semana_pasada') { desde = iso(mas(lunes, -7)); hasta = iso(mas(lunes, -1)); }\nelse if (a.periodo === 'periodo') { desde = (hijo.detalle || [])[0]?.fecha || iso(lunes); hasta = iso(hoy); }\nelse { desde = iso(lunes); hasta = iso(mas(lunes, 6)); }\nreturn [{ json: { accion: 'datos', chat_id: p.chat_id, usuario: p.usuario, tipo: a.tipo, periodo: a.periodo, desde, hasta,\n  hijo: { id: Number(hijo.alumno), nombre: hijo.nombre, sesiones: hijo.sesiones, presentes: hijo.presentes, atrasos: hijo.atrasos,\n    faltas: hijo.faltas, justificadas: hijo.justificadas, porcentaje: hijo.porcentaje, detalle: hijo.detalle || [] } } }];"
+        "jsCode": "const p = $('Preparar clasificación').first().json;\nconst out = (respuesta, resultado, extra = {}) => [{ json: { accion: 'responder', chat_id: p.chat_id, respuesta, ...extra,\n  log: { usuario: p.usuario, tipo: 'consulta', resultado } } }];\nlet a = null;\nif (p.modo === 'simulado') a = p.analisis;\nelse {\n  const msg = $json.choices?.[0]?.message;\n  if (msg && !msg.refusal && $json.choices[0].finish_reason === 'stop') { try { a = JSON.parse(msg.content || ''); } catch {} }\n}\nif (!a) return out('😕 No pude procesar tu mensaje en este momento. Intenta otra vez en unos minutos.', 'error_ia');\nif (a.tipo === 'justificacion') return [{ json: { accion: 'ventanilla', chat_id: p.chat_id, usuario: p.usuario, rep_nombre: p.rep_nombre, texto: p.texto,\n  log: { usuario: p.usuario, tipo: 'justificacion', resultado: 'derivada_ventanilla' } } }];\nconst primeros = p.hijos.map(h => h.nombre.split(' ')[0]).join(' o ');\n\n// Solo cuentan las palabras que escribió el representante y solo se busca entre SUS hijos\nconst norm = s => String(s || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[^a-z\\s]/g, ' ').trim();\nconst escrito = new Set(norm(p.texto).split(/\\s+/));\nconst pedido = p.modo === 'simulado' ? norm(a.hijo) : norm(a.hijo).split(/\\s+/).filter(w => escrito.has(w)).join(' ');\nlet hijo = null;\nif (pedido) {\n  const t = pedido.split(/\\s+/);\n  const m = p.hijos.filter(h => { const w = norm(h.nombre).split(/\\s+/); return t.every(x => w.some(y => y.startsWith(x))); });\n  if (m.length !== 1) return out('🔒 Solo puedo darte información de tus representados: ' + p.hijos.map(h => h.nombre.split(' ')[0]).join(', ') + '.', 'otro_alumno');\n  hijo = m[0];\n}\n// El nombre (si lo hay) ya se validó: recién ahora se atiende el saludo u otra cosa\nif (a.tipo === 'otro') return out('👋 Puedo contarte cómo va ' + primeros + ': notas, tareas pendientes con sus fechas, asistencia de la semana, porcentaje de asistencia, estado de justificaciones y bienestar.\\nEjemplo: \"¿Cómo le fue a ' + p.hijos[0].nombre.split(' ')[0] + ' esta semana?\"\\n\\nPara justificar una falta, cuéntame qué pasó (ej. \"faltó el lunes por gripe\").', 'ayuda');\nif (!hijo) {\n  if (p.hijos.length !== 1) return out('¿De quién quieres saber: ' + primeros + '?', 'pregunta_hijo');\n  hijo = p.hijos[0];\n}\n\n// Periodo (America/Guayaquil): semana de lunes a domingo\nconst hoy = new Date(Date.now() - 5 * 3600e3); hoy.setUTCHours(12, 0, 0, 0);\nconst lunes = new Date(hoy); lunes.setUTCDate(hoy.getUTCDate() - ((hoy.getUTCDay() + 6) % 7));\nconst iso = x => x.toISOString().slice(0, 10);\nconst mas = (x, n) => { const y = new Date(x); y.setUTCDate(y.getUTCDate() + n); return y; };\nlet desde, hasta;\nif (a.periodo === 'semana_pasada') { desde = iso(mas(lunes, -7)); hasta = iso(mas(lunes, -1)); }\nelse if (a.periodo === 'periodo') { desde = (hijo.detalle || [])[0]?.fecha || iso(lunes); hasta = iso(hoy); }\nelse { desde = iso(lunes); hasta = iso(mas(lunes, 6)); }\nreturn [{ json: { accion: 'datos', chat_id: p.chat_id, usuario: p.usuario, tipo: a.tipo, periodo: a.periodo, desde, hasta,\n  hijo: { id: Number(hijo.alumno), nombre: hijo.nombre, sesiones: hijo.sesiones, presentes: hijo.presentes, atrasos: hijo.atrasos,\n    faltas: hijo.faltas, justificadas: hijo.justificadas, porcentaje: hijo.porcentaje, detalle: hijo.detalle || [] } } }];"
       },
       "position": [
         2640,
@@ -556,7 +556,7 @@
       ]
     },
     {
-      "id": "n147",
+      "id": "n148",
       "name": "¿Qué responder?",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
@@ -572,7 +572,28 @@
       ]
     },
     {
-      "id": "n148",
+      "id": "n149",
+      "name": "Ventanilla: es una justificación (08)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/ventanilla",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $json.chat_id, usuario: $json.usuario, nombre: $json.rep_nombre, texto: $json.texto }) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "position": [
+        3120,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n150",
       "name": "Moodle: notas y tareas (12)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -584,12 +605,12 @@
       },
       "position": [
         3120,
-        0
+        180
       ],
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n149",
+      "id": "n151",
       "name": "Justificaciones y bienestar (solo de este alumno)",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -612,7 +633,7 @@
       }
     },
     {
-      "id": "n150",
+      "id": "n152",
       "name": "Armar respuesta (plantilla)",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -625,7 +646,7 @@
       ]
     },
     {
-      "id": "n151",
+      "id": "n153",
       "name": "Mensaje de la consulta",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -638,13 +659,13 @@
       ]
     },
     {
-      "id": "n152",
+      "id": "n154",
       "name": "Telegram: respuesta de la consulta",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "parameters": {
         "method": "POST",
-        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_CONSULTAS_TOKEN + '/' + $json.metodo }}",
+        "url": "={{ 'https://api.telegram.org/bot' + $env.TELEGRAM_BOT_TOKEN + '/' + $json.metodo }}",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($json.payload) }}",
@@ -659,7 +680,7 @@
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n153",
+      "id": "n155",
       "name": "Log de la consulta",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -682,7 +703,7 @@
       }
     },
     {
-      "id": "n154",
+      "id": "n156",
       "name": "Resultado de la consulta",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -1033,7 +1054,13 @@
             "index": 0
           }
         ],
-        [],
+        [
+          {
+            "node": "Ventanilla: es una justificación (08)",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "Moodle: notas y tareas (12)",
