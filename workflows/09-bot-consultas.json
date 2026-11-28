@@ -197,9 +197,9 @@
       "typeVersion": 2.6,
       "parameters": {
         "operation": "executeQuery",
-        "query": "WITH r AS (SELECT usuario FROM representantes WHERE usuario = $2 OR codigo = $2 LIMIT 1)\nINSERT INTO consulta_vinculos (chat_id, usuario, verif_paso)\nSELECT $1::bigint, r.usuario, 'esperando_contacto' FROM r\nON CONFLICT (chat_id) DO UPDATE SET usuario = EXCLUDED.usuario, verif_paso = 'esperando_contacto', telefono_verificado = NULL\nRETURNING usuario",
+        "query": "WITH r AS (SELECT usuario FROM representantes WHERE usuario = $2 OR codigo = $2 LIMIT 1)\nINSERT INTO consulta_vinculos (chat_id, usuario, verif_paso)\nSELECT $1::bigint, r.usuario, CASE WHEN $3 <> '' THEN 'esperando_codigo' ELSE 'esperando_contacto' END FROM r\nON CONFLICT (chat_id) DO UPDATE SET usuario = EXCLUDED.usuario, verif_paso = EXCLUDED.verif_paso, telefono_verificado = NULL\nRETURNING usuario",
         "options": {
-          "queryReplacement": "={{ [$json.chat_id, $json.usuario] }}"
+          "queryReplacement": "={{ [$json.chat_id, $json.usuario, $env.DEMO_CODIGO || \"\"] }}"
         }
       },
       "position": [
@@ -220,7 +220,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "parameters": {
-        "jsCode": "const d = $('Decidir').first().json;\nconst TECLADO = {\"keyboard\":[[{\"text\":\"📱 Compartir mi número\",\"request_contact\":true}]],\"resize_keyboard\":true,\"one_time_keyboard\":true};\nif (!$json.usuario) return [{ json: { metodo: 'sendMessage', payload: { chat_id: d.chat_id,\n  text: '🤔 No encontré ese usuario. Revisa el enlace o el usuario que te dio el colegio.' } } }];\nreturn [{ json: { metodo: 'sendMessage', payload: { chat_id: d.chat_id, reply_markup: TECLADO,\n  text: '🔐 Para proteger la información de los estudiantes, verifica tu identidad:\\n\\n1️⃣ Toca \"📱 Compartir mi número\".\\n2️⃣ Escribe el código de 6 dígitos que te entregó el colegio.' } } }];"
+        "jsCode": "const d = $('Decidir').first().json;\nconst TECLADO = {\"keyboard\":[[{\"text\":\"📱 Compartir mi número\",\"request_contact\":true}]],\"resize_keyboard\":true,\"one_time_keyboard\":true};\nif (!$json.usuario) return [{ json: { metodo: 'sendMessage', payload: { chat_id: d.chat_id,\n  text: '🤔 No encontré ese usuario. Revisa el enlace o el usuario que te dio el colegio.' } } }];\nif ($env.DEMO_CODIGO) return [{ json: { metodo: 'sendMessage', payload: { chat_id: d.chat_id,\n  text: '🔐 Para proteger la información de los estudiantes, escribe tu código de verificación de 6 dígitos (modo demo).' } } }];\nreturn [{ json: { metodo: 'sendMessage', payload: { chat_id: d.chat_id, reply_markup: TECLADO,\n  text: '🔐 Para proteger la información de los estudiantes, verifica tu identidad:\\n\\n1️⃣ Toca \"📱 Compartir mi número\".\\n2️⃣ Escribe el código de 6 dígitos que te entregó el colegio.' } } }];"
       },
       "position": [
         1680,

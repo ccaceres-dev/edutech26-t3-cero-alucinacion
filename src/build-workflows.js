@@ -1149,16 +1149,18 @@ return r('responder', { respuesta: 'Escríbeme tu pregunta, por ejemplo: "¿Cóm
   const registrar = sql('Registrar representante', `
 WITH r AS (SELECT usuario FROM representantes WHERE usuario = $2 OR codigo = $2 LIMIT 1)
 INSERT INTO consulta_vinculos (chat_id, usuario, verif_paso)
-SELECT $1::bigint, r.usuario, 'esperando_contacto' FROM r
-ON CONFLICT (chat_id) DO UPDATE SET usuario = EXCLUDED.usuario, verif_paso = 'esperando_contacto', telefono_verificado = NULL
+SELECT $1::bigint, r.usuario, CASE WHEN $3 <> '' THEN 'esperando_codigo' ELSE 'esperando_contacto' END FROM r
+ON CONFLICT (chat_id) DO UPDATE SET usuario = EXCLUDED.usuario, verif_paso = EXCLUDED.verif_paso, telefono_verificado = NULL
 RETURNING usuario
-`, '={{ [$json.chat_id, $json.usuario] }}');
+`, '={{ [$json.chat_id, $json.usuario, $env.DEMO_CODIGO || ""] }}');
   registrar.alwaysOutputData = true;
   const msgRegistro = code('Mensaje de registro', `
 const d = $('Decidir').first().json;
 const TECLADO = ${JSON.stringify(TECLADO)};
 if (!$json.usuario) return [{ json: { metodo: 'sendMessage', payload: { chat_id: d.chat_id,
   text: '🤔 No encontré ese usuario. Revisa el enlace o el usuario que te dio el colegio.' } } }];
+if ($env.DEMO_CODIGO) return [{ json: { metodo: 'sendMessage', payload: { chat_id: d.chat_id,
+  text: '🔐 Para proteger la información de los estudiantes, escribe tu código de verificación de 6 dígitos (modo demo).' } } }];
 return [{ json: { metodo: 'sendMessage', payload: { chat_id: d.chat_id, reply_markup: TECLADO,
   text: '🔐 Para proteger la información de los estudiantes, verifica tu identidad:\\n\\n1️⃣ Toca "📱 Compartir mi número".\\n2️⃣ Escribe el código de 6 dígitos que te entregó el colegio.' } } }];
 `);
@@ -1292,6 +1294,8 @@ RETURNING intentos, vence > now() AS vigente,
 const d = $('Decidir verificación').first().json;
 const c = $json;
 const out = (respuesta, tipo) => [{ json: { accion: 'responder', chat_id: d.chat_id, respuesta, log: { usuario: d.usuario, tipo, resultado: tipo } } }];
+// Modo demo: código fijo (DEMO_CODIGO). En producción, código de un solo uso emitido por secretaría.
+if ($env.DEMO_CODIGO && d.codigo === $env.DEMO_CODIGO) return [{ json: { accion: 'verificado', chat_id: d.chat_id, usuario: d.usuario, telefono: d.telefono || '' } }];
 if (c.intentos === undefined || c.intentos === null) return out('No hay un código vigente para tu usuario. Pide uno nuevo en secretaría.', 'verificacion_sin_codigo');
 if (!c.vigente) return out('⌛ Tu código venció. Pide uno nuevo en secretaría.', 'verificacion_codigo_vencido');
 if (c.intentos > 3) return out('🔒 Superaste los 3 intentos. Por seguridad, pide un código nuevo en secretaría.', 'verificacion_bloqueada');
@@ -1365,7 +1369,8 @@ Sus hijos/as en el colegio: \${hijos.map(h => h.nombre.split(' ')[0]).join(', ')
 Clasifica SOLO lo que pide. No respondas la pregunta ni inventes datos:
 - tipo: "semana" (cómo le fue / asistencia día por día), "porcentaje" (porcentaje o cuántas faltas lleva),
   "justificaciones" (estado de una justificación enviada), "bienestar" (cómo está, ánimo, DECE),
-  "general" (resumen o novedades), "justificacion" (está JUSTIFICANDO una falta: cuenta un motivo
+  "notas" (calificaciones, cómo va en las materias, promedio), "tareas" (deberes, tareas pendientes,
+  entregas, fechas de entrega), "general" (resumen o novedades), "justificacion" (está JUSTIFICANDO una falta: cuenta un motivo
   como "faltó por gripe"), u "otro" (saludo u otra cosa).
 - periodo: "esta_semana" (por defecto), "semana_pasada" o "periodo" (todo el periodo / en total).
 - hijo: el nombre del estudiante tal como lo escribió el representante, o "" si no nombra a nadie.
@@ -1374,7 +1379,7 @@ Clasifica SOLO lo que pide. No respondas la pregunta ni inventes datos:
 const schema = {
   type: 'object',
   properties: {
-    tipo: { type: 'string', enum: ['semana', 'porcentaje', 'justificaciones', 'bienestar', 'general', 'justificacion', 'otro'] },
+    tipo: { type: 'string', enum: ['semana', 'porcentaje', 'notas', 'tareas', 'justificaciones', 'bienestar', 'general', 'justificacion', 'otro'] },
     periodo: { type: 'string', enum: ['esta_semana', 'semana_pasada', 'periodo'] },
     hijo: { type: 'string' },
   },
@@ -1420,7 +1425,7 @@ if (pedido) {
   hijo = m[0];
 }
 // El nombre (si lo hay) ya se validó: recién ahora se atiende el saludo u otra cosa
-if (a.tipo === 'otro') return out('👋 Puedo contarte cómo va ' + primeros + ': asistencia de la semana, porcentaje de asistencia, estado de justificaciones y bienestar.\\nEjemplo: "¿Cómo le fue a ' + p.hijos[0].nombre.split(' ')[0] + ' esta semana?"\\n\\nPara justificar una falta, cuéntame qué pasó (ej. "faltó el lunes por gripe").', 'ayuda');
+if (a.tipo === 'otro') return out('👋 Puedo contarte cómo va ' + primeros + ': notas, tareas pendientes con sus fechas, asistencia de la semana, porcentaje de asistencia, estado de justificaciones y bienestar.\\nEjemplo: "¿Cómo le fue a ' + p.hijos[0].nombre.split(' ')[0] + ' esta semana?"\\n\\nPara justificar una falta, cuéntame qué pasó (ej. "faltó el lunes por gripe").', 'ayuda');
 if (!hijo) {
   if (p.hijos.length !== 1) return out('¿De quién quieres saber: ' + primeros + '?', 'pregunta_hijo');
   hijo = p.hijos[0];
@@ -1442,13 +1447,16 @@ return [{ json: { accion: 'datos', chat_id: p.chat_id, usuario: p.usuario, tipo:
   const rutaC = switchPor('¿Qué responder?', 3, "={{ ({ responder: 0, ventanilla: 1, datos: 2 })[$json.accion] }}");
 
   // Datos propios de la base, SIEMPRE filtrados por el alumno ya autorizado
+  const academico = node('Moodle: notas y tareas (12)', 'n8n-nodes-base.httpRequest', 4.2, {
+    url: `={{ '${SELF}/consulta/academico?alumno=' + $json.hijo.id }}`, options: { timeout: 30000 },
+  }, { onError: 'continueRegularOutput' });
   const novedades = sql('Justificaciones y bienestar (solo de este alumno)', `
 SELECT
   (SELECT coalesce(json_agg(json_build_object('id', s.id, 'estado', s.estado, 'fecha_inicio', s.fecha_inicio, 'fecha_fin', s.fecha_fin, 'motivo', s.motivo) ORDER BY s.creado DESC), '[]')
      FROM solicitudes s WHERE s.moodle_userid = $1 AND s.creado > now() - interval '30 days') AS solicitudes,
   -- Las alertas del DECE son por faltas (límite o reiteradas): a la familia solo se le dice que existe, sin detalle
   EXISTS (SELECT 1 FROM alertas al WHERE al.moodle_userid = $1 AND al.creado > now() - interval '14 days') AS alerta_faltas
-`, '={{ [$json.hijo.id, $json.desde, $json.hasta] }}');
+`, "={{ [$('Resolver hijo (solo sus representados)').first().json.hijo.id, $('Resolver hijo (solo sus representados)').first().json.desde, $('Resolver hijo (solo sus representados)').first().json.hasta] }}");
   const responder = code('Armar respuesta (plantilla)', `
 const r = $('Resolver hijo (solo sus representados)').first().json;
 const n = $json;
@@ -1489,8 +1497,24 @@ const bloqueBienestar = () => {
   l.push('Si quieres conversar con el DECE, comunícate con el colegio.');
   return l.join('\\n');
 };
-const BLOQUES = { semana: [bloqueSemana], porcentaje: [bloquePorcentaje], justificaciones: [bloqueJust], bienestar: [bloqueBienestar],
-  general: [bloqueSemana, bloquePorcentaje, bloqueJust, bloqueBienestar] };
+const ac = (() => { try { return $('Moodle: notas y tareas (12)').first().json || {}; } catch { return {}; } })();
+const bloqueNotas = () => {
+  const ns = (ac.notas || []).filter(x => x.nota !== null);
+  if (!ns.length) return '📚 ' + nom + ' todavía no tiene notas registradas.';
+  return '📚 Notas de ' + nom + ' (sobre 10)\\n' + ns.map(x => '• ' + x.nombre + ': ' + x.nota).join('\\n') +
+    '\\nPromedio: ' + ac.promedio + ' / 10';
+};
+const bloqueTareas = () => {
+  const ts = ac.tareas || [];
+  if (!ts.length) return '🗂️ ' + nom + ' no tiene tareas registradas.';
+  const ICO = { entregada: '✅', pendiente: '⏳', vencida: '❌' };
+  const txt = { entregada: 'entregada', pendiente: 'pendiente', vencida: 'vencida, sin entregar' };
+  return '🗂️ Tareas de ' + nom + '\\n' + ts.map(x => ICO[x.estado] + ' ' + x.nombre + ' · ' + (x.estado === 'pendiente' ? 'vence ' : 'venció ') + x.vence_txt +
+    ' · ' + txt[x.estado] + (x.nota !== null && x.nota !== undefined ? ' · nota ' + x.nota + '/10' : '')).join('\\n');
+};
+const BLOQUES = { semana: [bloqueSemana], porcentaje: [bloquePorcentaje], notas: [bloqueNotas], tareas: [bloqueTareas],
+  justificaciones: [bloqueJust], bienestar: [bloqueBienestar],
+  general: [bloqueNotas, bloqueTareas, bloqueSemana, bloqueJust] };
 const respuesta = (BLOQUES[r.tipo] || BLOQUES.general).map(f => f()).join('\\n\\n');
 return [{ json: { chat_id: r.chat_id, respuesta, log: { usuario: r.usuario, moodle_userid: h.id, tipo: r.tipo, periodo: r.periodo, resultado: 'ok' } } }];
 `);
@@ -1507,7 +1531,7 @@ return [{ json: { ok: true, respuesta: m[0]?.payload?.text || null, log: m[0]?.l
   save('10-consulta-padres.json', workflow('10 · Consulta de padres (bot de consultas): verificación + asistencia, % y novedades',
     [whV, leerV, estadoV, decidirV, rutaV, guardarTel, msgTel, intento, evaluar, okCodigo, completar, msgOk, msgV, enviarV, logV,
      whC, leerC, autorizar, checkAut, autorizado, asistencia, prepC, usarIA, iaPrincipal, falloIA, iaRespaldo, resolver, rutaC,
-     novedades, responder, msgC, enviarC, logC, resultadoC],
+     academico, novedades, responder, msgC, enviarC, logC, resultadoC],
     [[whV, leerV], [leerV, estadoV], [estadoV, decidirV], [decidirV, rutaV],
      [rutaV, msgV, 0], [rutaV, guardarTel, 1], [guardarTel, msgTel], [msgTel, msgV],
      [rutaV, intento, 2], [intento, evaluar], [evaluar, okCodigo], [okCodigo, completar, 0], [completar, msgOk], [msgOk, msgV], [okCodigo, msgV, 1],
@@ -1516,6 +1540,51 @@ return [{ json: { ok: true, respuesta: m[0]?.payload?.text || null, log: m[0]?.l
      [autorizado, asistencia, 0], [autorizado, msgC, 1],
      [asistencia, prepC], [prepC, usarIA], [usarIA, iaPrincipal, 0], [usarIA, resolver, 1],
      [iaPrincipal, falloIA], [falloIA, iaRespaldo, 0], [falloIA, resolver, 1], [iaRespaldo, resolver],
-     [resolver, rutaC], [rutaC, msgC, 0], [rutaC, novedades, 2], [novedades, responder], [responder, msgC],
+     [resolver, rutaC], [rutaC, msgC, 0], [rutaC, academico, 2], [academico, novedades], [novedades, responder], [responder, msgC],
      [msgC, enviarC], [enviarC, logC], [logC, resultadoC]]));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 12 · Notas y tareas de un alumno desde Moodle (para el bot de consultas)
+//   GET /webhook/consulta/academico?alumno=<moodle_userid>  (solo lectura)
+// ─────────────────────────────────────────────────────────────────────────────
+{
+  const wh = node('GET /webhook/consulta/academico', 'n8n-nodes-base.webhook', 2,
+    { httpMethod: 'GET', path: 'consulta/academico', responseMode: 'lastNode', options: {} }, { webhookId: 'eight-pulse-consulta-academico' });
+  const curso = moodleGet('Moodle: curso', 'core_course_get_courses_by_field', { field: 'shortname', value: '9A-2026' });
+  const tareas = moodleGet('Moodle: tareas del curso', 'mod_assign_get_assignments', { 'courseids[0]': '={{ $json.courses[0].id }}' });
+  const notas = moodleGet('Moodle: notas del alumno', 'gradereport_user_get_grade_items', {
+    courseid: "={{ $('Moodle: curso').first().json.courses[0].id }}",
+    userid: "={{ $('GET /webhook/consulta/academico').first().json.query.alumno }}",
+  });
+  const entregas = node('Moodle: entregas', 'n8n-nodes-base.httpRequest', 4.2, {
+    url: "={{ $env.MOODLE_URL + '/webservice/rest/server.php?wstoken=' + $env.MOODLE_TOKEN + '&wsfunction=mod_assign_get_submissions&moodlewsrestformat=json&' + ($('Moodle: tareas del curso').first().json.courses[0].assignments || []).map((x, i) => 'assignmentids[' + i + ']=' + x.id).join('&') }}",
+    options: { timeout: 20000 },
+  });
+  const armar = code('Notas y tareas (formato común)', `
+const alumno = Number($('GET /webhook/consulta/academico').first().json.query.alumno);
+const asigs = $('Moodle: tareas del curso').first().json.courses?.[0]?.assignments || [];
+const items = $('Moodle: notas del alumno').first().json.usergrades?.[0]?.gradeitems || [];
+const subs = $json.assignments || [];
+const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+const quito = t => new Date((t - 5 * 3600) * 1000);
+const fmt = t => { const d = quito(t); return DIAS[d.getUTCDay()] + ' ' + d.getUTCDate() + '/' + (d.getUTCMonth() + 1); };
+const ahora = Date.now() / 1000;
+const r1 = x => Math.round(x * 10) / 10;
+const notaDe = id => { const it = items.find(i => i.itemmodule === 'assign' && Number(i.iteminstance) === Number(id));
+  return it && it.graderaw !== null ? r1(10 * it.graderaw / (it.grademax || 10)) : null; };
+const tareas = asigs.map(a => {
+  const sub = (subs.find(x => Number(x.assignmentid) === Number(a.id))?.submissions || []).find(x => Number(x.userid) === alumno);
+  const entregada = sub?.status === 'submitted';
+  const estado = entregada ? 'entregada' : (a.duedate && a.duedate < ahora ? 'vencida' : 'pendiente');
+  return { nombre: a.name, vence: a.duedate, vence_txt: a.duedate ? fmt(a.duedate) : 'sin fecha', estado, nota: notaDe(a.id) };
+}).sort((x, y) => x.vence - y.vence);
+const notas = items.filter(i => i.itemmodule === 'assign').map(i => ({ nombre: i.itemname, nota: i.graderaw !== null ? r1(10 * i.graderaw / (i.grademax || 10)) : null }));
+const conNota = notas.filter(n => n.nota !== null);
+const promedio = conNota.length ? r1(conNota.reduce((t, n) => t + n.nota, 0) / conNota.length) : null;
+return [{ json: { alumno, notas, promedio, tareas } }];
+`);
+  save('12-notas-tareas.json', workflow('12 · Notas y tareas desde Moodle (bot de consultas)',
+    [wh, curso, tareas, notas, entregas, armar],
+    [[wh, curso], [curso, tareas], [tareas, notas], [notas, entregas], [entregas, armar]]));
 }

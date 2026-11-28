@@ -150,7 +150,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "parameters": {
-        "jsCode": "const d = $('Decidir verificación').first().json;\nconst c = $json;\nconst out = (respuesta, tipo) => [{ json: { accion: 'responder', chat_id: d.chat_id, respuesta, log: { usuario: d.usuario, tipo, resultado: tipo } } }];\nif (c.intentos === undefined || c.intentos === null) return out('No hay un código vigente para tu usuario. Pide uno nuevo en secretaría.', 'verificacion_sin_codigo');\nif (!c.vigente) return out('⌛ Tu código venció. Pide uno nuevo en secretaría.', 'verificacion_codigo_vencido');\nif (c.intentos > 3) return out('🔒 Superaste los 3 intentos. Por seguridad, pide un código nuevo en secretaría.', 'verificacion_bloqueada');\nif (!c.coincide) return out('❌ Código incorrecto. Te quedan ' + (3 - c.intentos) + ' intento(s).', 'verificacion_codigo_incorrecto');\nreturn [{ json: { accion: 'verificado', chat_id: d.chat_id, usuario: d.usuario, telefono: d.telefono } }];"
+        "jsCode": "const d = $('Decidir verificación').first().json;\nconst c = $json;\nconst out = (respuesta, tipo) => [{ json: { accion: 'responder', chat_id: d.chat_id, respuesta, log: { usuario: d.usuario, tipo, resultado: tipo } } }];\n// Modo demo: código fijo (DEMO_CODIGO). En producción, código de un solo uso emitido por secretaría.\nif ($env.DEMO_CODIGO && d.codigo === $env.DEMO_CODIGO) return [{ json: { accion: 'verificado', chat_id: d.chat_id, usuario: d.usuario, telefono: d.telefono || '' } }];\nif (c.intentos === undefined || c.intentos === null) return out('No hay un código vigente para tu usuario. Pide uno nuevo en secretaría.', 'verificacion_sin_codigo');\nif (!c.vigente) return out('⌛ Tu código venció. Pide uno nuevo en secretaría.', 'verificacion_codigo_vencido');\nif (c.intentos > 3) return out('🔒 Superaste los 3 intentos. Por seguridad, pide un código nuevo en secretaría.', 'verificacion_bloqueada');\nif (!c.coincide) return out('❌ Código incorrecto. Te quedan ' + (3 - c.intentos) + ' intento(s).', 'verificacion_codigo_incorrecto');\nreturn [{ json: { accion: 'verificado', chat_id: d.chat_id, usuario: d.usuario, telefono: d.telefono } }];"
       },
       "position": [
         1440,
@@ -407,7 +407,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "parameters": {
-        "jsCode": "const d = $('Leer consulta').first().json;\nconst a = $('Autorizar').first().json;\n// Filtro de seguridad: de todo el curso, quedan SOLO los hijos del representante verificado\nconst hijos = ($json.alumnos || []).filter(x => a.hijos_ids.includes(Number(x.alumno)));\nconst base = { chat_id: d.chat_id, usuario: a.usuario, rep_nombre: a.rep_nombre, texto: d.texto, hijos };\nif (d.analisis) return [{ json: { ...base, modo: 'simulado', analisis: d.analisis } }];\n\nconst PROMPT = `Eres la Ventanilla Única de un colegio. Un representante verificado escribe por Telegram.\nSus hijos/as en el colegio: ${hijos.map(h => h.nombre.split(' ')[0]).join(', ')}.\n\nClasifica SOLO lo que pide. No respondas la pregunta ni inventes datos:\n- tipo: \"semana\" (cómo le fue / asistencia día por día), \"porcentaje\" (porcentaje o cuántas faltas lleva),\n  \"justificaciones\" (estado de una justificación enviada), \"bienestar\" (cómo está, ánimo, DECE),\n  \"general\" (resumen o novedades), \"justificacion\" (está JUSTIFICANDO una falta: cuenta un motivo\n  como \"faltó por gripe\"), u \"otro\" (saludo u otra cosa).\n- periodo: \"esta_semana\" (por defecto), \"semana_pasada\" o \"periodo\" (todo el periodo / en total).\n- hijo: el nombre del estudiante tal como lo escribió el representante, o \"\" si no nombra a nadie.\n  Si pregunta por alguien que NO está en la lista de sus hijos, clasifica igual la pregunta (no uses \"otro\")\n  y pon ese nombre en hijo: el sistema decide qué responder.`;\nconst schema = {\n  type: 'object',\n  properties: {\n    tipo: { type: 'string', enum: ['semana', 'porcentaje', 'justificaciones', 'bienestar', 'general', 'justificacion', 'otro'] },\n    periodo: { type: 'string', enum: ['esta_semana', 'semana_pasada', 'periodo'] },\n    hijo: { type: 'string' },\n  },\n  required: ['tipo', 'periodo', 'hijo'],\n  additionalProperties: false,\n};\nconst openai = {\n  temperature: 0,\n  response_format: { type: 'json_schema', json_schema: { name: 'consulta_padres', strict: true, schema } },\n  messages: [{ role: 'system', content: PROMPT }, { role: 'user', content: 'Mensaje del representante: ' + d.texto }],\n};\nreturn [{ json: { ...base, modo: 'openai', openai } }];"
+        "jsCode": "const d = $('Leer consulta').first().json;\nconst a = $('Autorizar').first().json;\n// Filtro de seguridad: de todo el curso, quedan SOLO los hijos del representante verificado\nconst hijos = ($json.alumnos || []).filter(x => a.hijos_ids.includes(Number(x.alumno)));\nconst base = { chat_id: d.chat_id, usuario: a.usuario, rep_nombre: a.rep_nombre, texto: d.texto, hijos };\nif (d.analisis) return [{ json: { ...base, modo: 'simulado', analisis: d.analisis } }];\n\nconst PROMPT = `Eres la Ventanilla Única de un colegio. Un representante verificado escribe por Telegram.\nSus hijos/as en el colegio: ${hijos.map(h => h.nombre.split(' ')[0]).join(', ')}.\n\nClasifica SOLO lo que pide. No respondas la pregunta ni inventes datos:\n- tipo: \"semana\" (cómo le fue / asistencia día por día), \"porcentaje\" (porcentaje o cuántas faltas lleva),\n  \"justificaciones\" (estado de una justificación enviada), \"bienestar\" (cómo está, ánimo, DECE),\n  \"notas\" (calificaciones, cómo va en las materias, promedio), \"tareas\" (deberes, tareas pendientes,\n  entregas, fechas de entrega), \"general\" (resumen o novedades), \"justificacion\" (está JUSTIFICANDO una falta: cuenta un motivo\n  como \"faltó por gripe\"), u \"otro\" (saludo u otra cosa).\n- periodo: \"esta_semana\" (por defecto), \"semana_pasada\" o \"periodo\" (todo el periodo / en total).\n- hijo: el nombre del estudiante tal como lo escribió el representante, o \"\" si no nombra a nadie.\n  Si pregunta por alguien que NO está en la lista de sus hijos, clasifica igual la pregunta (no uses \"otro\")\n  y pon ese nombre en hijo: el sistema decide qué responder.`;\nconst schema = {\n  type: 'object',\n  properties: {\n    tipo: { type: 'string', enum: ['semana', 'porcentaje', 'notas', 'tareas', 'justificaciones', 'bienestar', 'general', 'justificacion', 'otro'] },\n    periodo: { type: 'string', enum: ['esta_semana', 'semana_pasada', 'periodo'] },\n    hijo: { type: 'string' },\n  },\n  required: ['tipo', 'periodo', 'hijo'],\n  additionalProperties: false,\n};\nconst openai = {\n  temperature: 0,\n  response_format: { type: 'json_schema', json_schema: { name: 'consulta_padres', strict: true, schema } },\n  messages: [{ role: 'system', content: PROMPT }, { role: 'user', content: 'Mensaje del representante: ' + d.texto }],\n};\nreturn [{ json: { ...base, modo: 'openai', openai } }];"
       },
       "position": [
         1440,
@@ -548,7 +548,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "parameters": {
-        "jsCode": "const p = $('Preparar clasificación').first().json;\nconst out = (respuesta, resultado, extra = {}) => [{ json: { accion: 'responder', chat_id: p.chat_id, respuesta, ...extra,\n  log: { usuario: p.usuario, tipo: 'consulta', resultado } } }];\nlet a = null;\nif (p.modo === 'simulado') a = p.analisis;\nelse {\n  const msg = $json.choices?.[0]?.message;\n  if (msg && !msg.refusal && $json.choices[0].finish_reason === 'stop') { try { a = JSON.parse(msg.content || ''); } catch {} }\n}\nif (!a) return out('😕 No pude procesar tu mensaje en este momento. Intenta otra vez en unos minutos.', 'error_ia');\nif (a.tipo === 'justificacion') return out('📝 Para justificar una falta, respóndele al bot de avisos del colegio (@' + ($env.TELEGRAM_BOT_USERNAME || 'attendance_eight_academy_bot') +\n  '): ahí la tutora la aprueba y queda registrada en el sistema.', 'derivada_bot_avisos');\nconst primeros = p.hijos.map(h => h.nombre.split(' ')[0]).join(' o ');\n\n// Solo cuentan las palabras que escribió el representante y solo se busca entre SUS hijos\nconst norm = s => String(s || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[^a-z\\s]/g, ' ').trim();\nconst escrito = new Set(norm(p.texto).split(/\\s+/));\nconst pedido = p.modo === 'simulado' ? norm(a.hijo) : norm(a.hijo).split(/\\s+/).filter(w => escrito.has(w)).join(' ');\nlet hijo = null;\nif (pedido) {\n  const t = pedido.split(/\\s+/);\n  const m = p.hijos.filter(h => { const w = norm(h.nombre).split(/\\s+/); return t.every(x => w.some(y => y.startsWith(x))); });\n  if (m.length !== 1) return out('🔒 Solo puedo darte información de tus representados: ' + p.hijos.map(h => h.nombre.split(' ')[0]).join(', ') + '.', 'otro_alumno');\n  hijo = m[0];\n}\n// El nombre (si lo hay) ya se validó: recién ahora se atiende el saludo u otra cosa\nif (a.tipo === 'otro') return out('👋 Puedo contarte cómo va ' + primeros + ': asistencia de la semana, porcentaje de asistencia, estado de justificaciones y bienestar.\\nEjemplo: \"¿Cómo le fue a ' + p.hijos[0].nombre.split(' ')[0] + ' esta semana?\"\\n\\nPara justificar una falta, cuéntame qué pasó (ej. \"faltó el lunes por gripe\").', 'ayuda');\nif (!hijo) {\n  if (p.hijos.length !== 1) return out('¿De quién quieres saber: ' + primeros + '?', 'pregunta_hijo');\n  hijo = p.hijos[0];\n}\n\n// Periodo (America/Guayaquil): semana de lunes a domingo\nconst hoy = new Date(Date.now() - 5 * 3600e3); hoy.setUTCHours(12, 0, 0, 0);\nconst lunes = new Date(hoy); lunes.setUTCDate(hoy.getUTCDate() - ((hoy.getUTCDay() + 6) % 7));\nconst iso = x => x.toISOString().slice(0, 10);\nconst mas = (x, n) => { const y = new Date(x); y.setUTCDate(y.getUTCDate() + n); return y; };\nlet desde, hasta;\nif (a.periodo === 'semana_pasada') { desde = iso(mas(lunes, -7)); hasta = iso(mas(lunes, -1)); }\nelse if (a.periodo === 'periodo') { desde = (hijo.detalle || [])[0]?.fecha || iso(lunes); hasta = iso(hoy); }\nelse { desde = iso(lunes); hasta = iso(mas(lunes, 6)); }\nreturn [{ json: { accion: 'datos', chat_id: p.chat_id, usuario: p.usuario, tipo: a.tipo, periodo: a.periodo, desde, hasta,\n  hijo: { id: Number(hijo.alumno), nombre: hijo.nombre, sesiones: hijo.sesiones, presentes: hijo.presentes, atrasos: hijo.atrasos,\n    faltas: hijo.faltas, justificadas: hijo.justificadas, porcentaje: hijo.porcentaje, detalle: hijo.detalle || [] } } }];"
+        "jsCode": "const p = $('Preparar clasificación').first().json;\nconst out = (respuesta, resultado, extra = {}) => [{ json: { accion: 'responder', chat_id: p.chat_id, respuesta, ...extra,\n  log: { usuario: p.usuario, tipo: 'consulta', resultado } } }];\nlet a = null;\nif (p.modo === 'simulado') a = p.analisis;\nelse {\n  const msg = $json.choices?.[0]?.message;\n  if (msg && !msg.refusal && $json.choices[0].finish_reason === 'stop') { try { a = JSON.parse(msg.content || ''); } catch {} }\n}\nif (!a) return out('😕 No pude procesar tu mensaje en este momento. Intenta otra vez en unos minutos.', 'error_ia');\nif (a.tipo === 'justificacion') return out('📝 Para justificar una falta, respóndele al bot de avisos del colegio (@' + ($env.TELEGRAM_BOT_USERNAME || 'attendance_eight_academy_bot') +\n  '): ahí la tutora la aprueba y queda registrada en el sistema.', 'derivada_bot_avisos');\nconst primeros = p.hijos.map(h => h.nombre.split(' ')[0]).join(' o ');\n\n// Solo cuentan las palabras que escribió el representante y solo se busca entre SUS hijos\nconst norm = s => String(s || '').normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().replace(/[^a-z\\s]/g, ' ').trim();\nconst escrito = new Set(norm(p.texto).split(/\\s+/));\nconst pedido = p.modo === 'simulado' ? norm(a.hijo) : norm(a.hijo).split(/\\s+/).filter(w => escrito.has(w)).join(' ');\nlet hijo = null;\nif (pedido) {\n  const t = pedido.split(/\\s+/);\n  const m = p.hijos.filter(h => { const w = norm(h.nombre).split(/\\s+/); return t.every(x => w.some(y => y.startsWith(x))); });\n  if (m.length !== 1) return out('🔒 Solo puedo darte información de tus representados: ' + p.hijos.map(h => h.nombre.split(' ')[0]).join(', ') + '.', 'otro_alumno');\n  hijo = m[0];\n}\n// El nombre (si lo hay) ya se validó: recién ahora se atiende el saludo u otra cosa\nif (a.tipo === 'otro') return out('👋 Puedo contarte cómo va ' + primeros + ': notas, tareas pendientes con sus fechas, asistencia de la semana, porcentaje de asistencia, estado de justificaciones y bienestar.\\nEjemplo: \"¿Cómo le fue a ' + p.hijos[0].nombre.split(' ')[0] + ' esta semana?\"\\n\\nPara justificar una falta, cuéntame qué pasó (ej. \"faltó el lunes por gripe\").', 'ayuda');\nif (!hijo) {\n  if (p.hijos.length !== 1) return out('¿De quién quieres saber: ' + primeros + '?', 'pregunta_hijo');\n  hijo = p.hijos[0];\n}\n\n// Periodo (America/Guayaquil): semana de lunes a domingo\nconst hoy = new Date(Date.now() - 5 * 3600e3); hoy.setUTCHours(12, 0, 0, 0);\nconst lunes = new Date(hoy); lunes.setUTCDate(hoy.getUTCDate() - ((hoy.getUTCDay() + 6) % 7));\nconst iso = x => x.toISOString().slice(0, 10);\nconst mas = (x, n) => { const y = new Date(x); y.setUTCDate(y.getUTCDate() + n); return y; };\nlet desde, hasta;\nif (a.periodo === 'semana_pasada') { desde = iso(mas(lunes, -7)); hasta = iso(mas(lunes, -1)); }\nelse if (a.periodo === 'periodo') { desde = (hijo.detalle || [])[0]?.fecha || iso(lunes); hasta = iso(hoy); }\nelse { desde = iso(lunes); hasta = iso(mas(lunes, 6)); }\nreturn [{ json: { accion: 'datos', chat_id: p.chat_id, usuario: p.usuario, tipo: a.tipo, periodo: a.periodo, desde, hasta,\n  hijo: { id: Number(hijo.alumno), nombre: hijo.nombre, sesiones: hijo.sesiones, presentes: hijo.presentes, atrasos: hijo.atrasos,\n    faltas: hijo.faltas, justificadas: hijo.justificadas, porcentaje: hijo.porcentaje, detalle: hijo.detalle || [] } } }];"
       },
       "position": [
         2640,
@@ -573,6 +573,23 @@
     },
     {
       "id": "n148",
+      "name": "Moodle: notas y tareas (12)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "url": "={{ 'http://localhost:5678/webhook/consulta/academico?alumno=' + $json.hijo.id }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "position": [
+        3120,
+        0
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "n149",
       "name": "Justificaciones y bienestar (solo de este alumno)",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -580,11 +597,11 @@
         "operation": "executeQuery",
         "query": "SELECT\n  (SELECT coalesce(json_agg(json_build_object('id', s.id, 'estado', s.estado, 'fecha_inicio', s.fecha_inicio, 'fecha_fin', s.fecha_fin, 'motivo', s.motivo) ORDER BY s.creado DESC), '[]')\n     FROM solicitudes s WHERE s.moodle_userid = $1 AND s.creado > now() - interval '30 days') AS solicitudes,\n  -- Las alertas del DECE son por faltas (límite o reiteradas): a la familia solo se le dice que existe, sin detalle\n  EXISTS (SELECT 1 FROM alertas al WHERE al.moodle_userid = $1 AND al.creado > now() - interval '14 days') AS alerta_faltas",
         "options": {
-          "queryReplacement": "={{ [$json.hijo.id, $json.desde, $json.hasta] }}"
+          "queryReplacement": "={{ [$('Resolver hijo (solo sus representados)').first().json.hijo.id, $('Resolver hijo (solo sus representados)').first().json.desde, $('Resolver hijo (solo sus representados)').first().json.hasta] }}"
         }
       },
       "position": [
-        3120,
+        3360,
         0
       ],
       "credentials": {
@@ -595,25 +612,12 @@
       }
     },
     {
-      "id": "n149",
+      "id": "n150",
       "name": "Armar respuesta (plantilla)",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "parameters": {
-        "jsCode": "const r = $('Resolver hijo (solo sus representados)').first().json;\nconst n = $json;\nconst h = r.hijo;\nconst nom = h.nombre.split(' ')[0];\nconst DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];\nconst ICONO = { presente: '✅', atraso: '⏰', falta: '❌', justificada: '📝' };\nconst dm = f => { const x = new Date(String(f).slice(0, 10) + 'T12:00:00Z'); return x.getUTCDate() + '/' + (x.getUTCMonth() + 1); };\nconst dias = h.detalle.filter(x => x.fecha >= r.desde && x.fecha <= r.hasta);\nconst asistio = dias.filter(x => x.estado === 'presente' || x.estado === 'atraso').length;\nconst pct = dias.length ? Math.round(100 * asistio / dias.length) : null;\nconst sinJust = dias.filter(x => x.estado === 'falta');\nconst etiqueta = { esta_semana: 'esta semana', semana_pasada: 'la semana pasada', periodo: 'en el periodo' }[r.periodo];\n\nconst bloqueSemana = () => {\n  if (!dias.length) return '📊 ' + nom + ': no hay clases registradas ' + etiqueta + '.';\n  const l = ['📊 ' + nom + ' · ' + (r.periodo === 'periodo' ? 'del ' : 'semana del ') + dm(dias[0].fecha) + ' al ' + dm(dias[dias.length - 1].fecha)];\n  if (r.periodo !== 'periodo') l.push(dias.map(x => DIAS[new Date(x.fecha + 'T12:00:00Z').getUTCDay()] + ' ' + dm(x.fecha) + ' ' + ICONO[x.estado]).join(' · '));\n  l.push('Asistencia ' + etiqueta + ': ' + pct + ' % (' + asistio + ' de ' + dias.length + ' días)');\n  if (sinJust.length) l.push('⚠️ ' + sinJust.length + ' falta(s) sin justificar: ' + sinJust.map(x => dm(x.fecha)).join(', ') + '. Si hubo un motivo, cuéntamelo aquí.');\n  return l.join('\\n');\n};\nconst total = 'Todo el periodo: ' + h.porcentaje + ' % (' + (h.presentes + h.atrasos) + ' de ' + h.sesiones + ' días)';\nconst bloquePorcentaje = () => '📈 Asistencia de ' + nom + '\\n• ' +\n  (r.periodo === 'periodo' ? total : (pct === null ? 'Sin clases ' + etiqueta : etiqueta[0].toUpperCase() + etiqueta.slice(1) + ': ' + pct + ' %') + ' · ' + total) + '\\n' +\n  '• Faltas sin justificar: ' + h.faltas + ' · Justificadas: ' + h.justificadas + ' · Atrasos: ' + h.atrasos;\nconst EST = { pendiente: '⏳ pendiente', aprobada: '✅ aprobada', rechazada: '❌ rechazada' };\nconst bloqueJust = () => {\n  const s = n.solicitudes || [];\n  if (!s.length) return '📝 Justificaciones: ninguna en los últimos 30 días.';\n  return '📝 Justificaciones de ' + nom + ':\\n' + s.slice(0, 5).map(x => '• SOL-' + String(x.id).padStart(4, '0') + ' · ' + dm(x.fecha_inicio) +\n    (x.fecha_fin && String(x.fecha_fin).slice(0, 10) !== String(x.fecha_inicio).slice(0, 10) ? '–' + dm(x.fecha_fin) : '') + ' · ' + (x.motivo || '') + ' · ' + (EST[x.estado] || x.estado)).join('\\n');\n};\nconst bloqueBienestar = () => {\n  const l = ['💬 Bienestar de ' + nom];\n  if (n.alerta_faltas) l.push('⚠️ El DECE está al tanto de sus faltas y se comunicará contigo.');\n  else l.push('Sin alertas del DECE en las últimas dos semanas.');\n  l.push('Si quieres conversar con el DECE, comunícate con el colegio.');\n  return l.join('\\n');\n};\nconst BLOQUES = { semana: [bloqueSemana], porcentaje: [bloquePorcentaje], justificaciones: [bloqueJust], bienestar: [bloqueBienestar],\n  general: [bloqueSemana, bloquePorcentaje, bloqueJust, bloqueBienestar] };\nconst respuesta = (BLOQUES[r.tipo] || BLOQUES.general).map(f => f()).join('\\n\\n');\nreturn [{ json: { chat_id: r.chat_id, respuesta, log: { usuario: r.usuario, moodle_userid: h.id, tipo: r.tipo, periodo: r.periodo, resultado: 'ok' } } }];"
-      },
-      "position": [
-        3360,
-        0
-      ]
-    },
-    {
-      "id": "n150",
-      "name": "Mensaje de la consulta",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "parameters": {
-        "jsCode": "const TECLADO = {\"keyboard\":[[{\"text\":\"📱 Compartir mi número\",\"request_contact\":true}]],\"resize_keyboard\":true,\"one_time_keyboard\":true};\nreturn $input.all().map(i => {\n  const j = i.json;\n  const payload = { chat_id: j.chat_id, text: String(j.respuesta || '') };\n  if (j.teclado) payload.reply_markup = TECLADO;\n  else if (j.quitar_teclado) payload.reply_markup = { remove_keyboard: true };\n  return { json: { metodo: 'sendMessage', payload, log: { chat_id: j.chat_id, ...(j.log || {}) } } };\n});"
+        "jsCode": "const r = $('Resolver hijo (solo sus representados)').first().json;\nconst n = $json;\nconst h = r.hijo;\nconst nom = h.nombre.split(' ')[0];\nconst DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];\nconst ICONO = { presente: '✅', atraso: '⏰', falta: '❌', justificada: '📝' };\nconst dm = f => { const x = new Date(String(f).slice(0, 10) + 'T12:00:00Z'); return x.getUTCDate() + '/' + (x.getUTCMonth() + 1); };\nconst dias = h.detalle.filter(x => x.fecha >= r.desde && x.fecha <= r.hasta);\nconst asistio = dias.filter(x => x.estado === 'presente' || x.estado === 'atraso').length;\nconst pct = dias.length ? Math.round(100 * asistio / dias.length) : null;\nconst sinJust = dias.filter(x => x.estado === 'falta');\nconst etiqueta = { esta_semana: 'esta semana', semana_pasada: 'la semana pasada', periodo: 'en el periodo' }[r.periodo];\n\nconst bloqueSemana = () => {\n  if (!dias.length) return '📊 ' + nom + ': no hay clases registradas ' + etiqueta + '.';\n  const l = ['📊 ' + nom + ' · ' + (r.periodo === 'periodo' ? 'del ' : 'semana del ') + dm(dias[0].fecha) + ' al ' + dm(dias[dias.length - 1].fecha)];\n  if (r.periodo !== 'periodo') l.push(dias.map(x => DIAS[new Date(x.fecha + 'T12:00:00Z').getUTCDay()] + ' ' + dm(x.fecha) + ' ' + ICONO[x.estado]).join(' · '));\n  l.push('Asistencia ' + etiqueta + ': ' + pct + ' % (' + asistio + ' de ' + dias.length + ' días)');\n  if (sinJust.length) l.push('⚠️ ' + sinJust.length + ' falta(s) sin justificar: ' + sinJust.map(x => dm(x.fecha)).join(', ') + '. Si hubo un motivo, cuéntamelo aquí.');\n  return l.join('\\n');\n};\nconst total = 'Todo el periodo: ' + h.porcentaje + ' % (' + (h.presentes + h.atrasos) + ' de ' + h.sesiones + ' días)';\nconst bloquePorcentaje = () => '📈 Asistencia de ' + nom + '\\n• ' +\n  (r.periodo === 'periodo' ? total : (pct === null ? 'Sin clases ' + etiqueta : etiqueta[0].toUpperCase() + etiqueta.slice(1) + ': ' + pct + ' %') + ' · ' + total) + '\\n' +\n  '• Faltas sin justificar: ' + h.faltas + ' · Justificadas: ' + h.justificadas + ' · Atrasos: ' + h.atrasos;\nconst EST = { pendiente: '⏳ pendiente', aprobada: '✅ aprobada', rechazada: '❌ rechazada' };\nconst bloqueJust = () => {\n  const s = n.solicitudes || [];\n  if (!s.length) return '📝 Justificaciones: ninguna en los últimos 30 días.';\n  return '📝 Justificaciones de ' + nom + ':\\n' + s.slice(0, 5).map(x => '• SOL-' + String(x.id).padStart(4, '0') + ' · ' + dm(x.fecha_inicio) +\n    (x.fecha_fin && String(x.fecha_fin).slice(0, 10) !== String(x.fecha_inicio).slice(0, 10) ? '–' + dm(x.fecha_fin) : '') + ' · ' + (x.motivo || '') + ' · ' + (EST[x.estado] || x.estado)).join('\\n');\n};\nconst bloqueBienestar = () => {\n  const l = ['💬 Bienestar de ' + nom];\n  if (n.alerta_faltas) l.push('⚠️ El DECE está al tanto de sus faltas y se comunicará contigo.');\n  else l.push('Sin alertas del DECE en las últimas dos semanas.');\n  l.push('Si quieres conversar con el DECE, comunícate con el colegio.');\n  return l.join('\\n');\n};\nconst ac = (() => { try { return $('Moodle: notas y tareas (12)').first().json || {}; } catch { return {}; } })();\nconst bloqueNotas = () => {\n  const ns = (ac.notas || []).filter(x => x.nota !== null);\n  if (!ns.length) return '📚 ' + nom + ' todavía no tiene notas registradas.';\n  return '📚 Notas de ' + nom + ' (sobre 10)\\n' + ns.map(x => '• ' + x.nombre + ': ' + x.nota).join('\\n') +\n    '\\nPromedio: ' + ac.promedio + ' / 10';\n};\nconst bloqueTareas = () => {\n  const ts = ac.tareas || [];\n  if (!ts.length) return '🗂️ ' + nom + ' no tiene tareas registradas.';\n  const ICO = { entregada: '✅', pendiente: '⏳', vencida: '❌' };\n  const txt = { entregada: 'entregada', pendiente: 'pendiente', vencida: 'vencida, sin entregar' };\n  return '🗂️ Tareas de ' + nom + '\\n' + ts.map(x => ICO[x.estado] + ' ' + x.nombre + ' · ' + (x.estado === 'pendiente' ? 'vence ' : 'venció ') + x.vence_txt +\n    ' · ' + txt[x.estado] + (x.nota !== null && x.nota !== undefined ? ' · nota ' + x.nota + '/10' : '')).join('\\n');\n};\nconst BLOQUES = { semana: [bloqueSemana], porcentaje: [bloquePorcentaje], notas: [bloqueNotas], tareas: [bloqueTareas],\n  justificaciones: [bloqueJust], bienestar: [bloqueBienestar],\n  general: [bloqueNotas, bloqueTareas, bloqueSemana, bloqueJust] };\nconst respuesta = (BLOQUES[r.tipo] || BLOQUES.general).map(f => f()).join('\\n\\n');\nreturn [{ json: { chat_id: r.chat_id, respuesta, log: { usuario: r.usuario, moodle_userid: h.id, tipo: r.tipo, periodo: r.periodo, resultado: 'ok' } } }];"
       },
       "position": [
         3600,
@@ -622,6 +626,19 @@
     },
     {
       "id": "n151",
+      "name": "Mensaje de la consulta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const TECLADO = {\"keyboard\":[[{\"text\":\"📱 Compartir mi número\",\"request_contact\":true}]],\"resize_keyboard\":true,\"one_time_keyboard\":true};\nreturn $input.all().map(i => {\n  const j = i.json;\n  const payload = { chat_id: j.chat_id, text: String(j.respuesta || '') };\n  if (j.teclado) payload.reply_markup = TECLADO;\n  else if (j.quitar_teclado) payload.reply_markup = { remove_keyboard: true };\n  return { json: { metodo: 'sendMessage', payload, log: { chat_id: j.chat_id, ...(j.log || {}) } } };\n});"
+      },
+      "position": [
+        3840,
+        0
+      ]
+    },
+    {
+      "id": "n152",
       "name": "Telegram: respuesta de la consulta",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -636,13 +653,13 @@
         }
       },
       "position": [
-        3840,
+        4080,
         0
       ],
       "onError": "continueRegularOutput"
     },
     {
-      "id": "n152",
+      "id": "n153",
       "name": "Log de la consulta",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.6,
@@ -654,7 +671,7 @@
         }
       },
       "position": [
-        4080,
+        4320,
         0
       ],
       "credentials": {
@@ -665,7 +682,7 @@
       }
     },
     {
-      "id": "n153",
+      "id": "n154",
       "name": "Resultado de la consulta",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -673,7 +690,7 @@
         "jsCode": "let m = [];\ntry { m = $('Mensaje de la consulta').all().map(i => i.json); } catch {}   // en la derivación a la Ventanilla no hay mensaje propio\nconst r = $('Resolver hijo (solo sus representados)').isExecuted ? $('Resolver hijo (solo sus representados)').first().json : null;\nreturn [{ json: { ok: true, respuesta: m[0]?.payload?.text || null, log: m[0]?.log || r?.log || null } }];"
       },
       "position": [
-        4320,
+        4560,
         0
       ]
     }
@@ -1017,6 +1034,17 @@
           }
         ],
         [],
+        [
+          {
+            "node": "Moodle: notas y tareas (12)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Moodle: notas y tareas (12)": {
+      "main": [
         [
           {
             "node": "Justificaciones y bienestar (solo de este alumno)",

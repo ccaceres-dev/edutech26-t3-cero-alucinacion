@@ -184,3 +184,13 @@ Segundo bot de Telegram, **independiente del bot de avisos**: la familia **pregu
 - Código de verificación: `bash src/emitir-codigo.sh rep07 [celular_de_demo]` (el celular debe coincidir con el que comparta en Telegram).
 - Si la familia escribe una justificación en este bot, se le indica usar el bot de avisos.
 - Detalle: [`casos-de-uso/consulta-padres.md`](casos-de-uso/consulta-padres.md).
+
+### Notas, tareas y código de demo (bot de consultas)
+
+- **12 · Notas y tareas desde Moodle**: notas de cada tarea (sobre 10) y promedio; tareas con fecha de entrega y estado (✅ entregada · ⏳ pendiente · ❌ vencida sin entregar). Solo lectura, por alumno autorizado.
+- Datos sintéticos en Moodle: `src/moodle/datos-academicos.php` crea 5 tareas en 9A-2026 (con fechas relativas a hoy), entregas y notas, y habilita en `eight_pulse` las funciones de lectura (`gradereport_user_get_grade_items`, `mod_assign_get_assignments`, `mod_assign_get_submissions`).
+  ```bash
+  docker cp src/moodle/datos-academicos.php pulse-moodle:/tmp/ && docker exec pulse-moodle php /tmp/datos-academicos.php
+  ```
+- **Código de demo**: con `DEMO_CODIGO=301069` en `.env`, la familia escribe `rep07` (o abre su enlace) y luego **301069**; se salta el paso del teléfono. Vacío = verificación real (teléfono + código de un solo uso con `src/emitir-codigo.sh`).
+- Ejemplos: *"¿Cómo va Mateo en sus notas?"* · *"¿Qué tareas tiene pendientes y para cuándo?"* · *"¿Cómo le fue esta semana?"*

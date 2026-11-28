@@ -82,6 +82,8 @@ services:
       TELEGRAM_CONSULTAS_USERNAME: ${TELEGRAM_CONSULTAS_USERNAME:-}
       # Token de las llamadas internas entre flujos (09 → 10)
       PULSE_INTERNAL_TOKEN: ${PULSE_INTERNAL_TOKEN:-}
+      # Demo: código de verificación fijo del bot de consultas (vacío = verificación real con teléfono + código)
+      DEMO_CODIGO: ${DEMO_CODIGO:-}
     ports:
       - "5679:5678"
     volumes:
